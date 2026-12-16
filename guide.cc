@@ -1,0 +1,140 @@
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <vector>
+
+#include <gz/msgs/double.pb.h>
+#include <gz/plugin/Register.hh>
+#include <gz/sim/EventManager.hh>
+#include <gz/sim/Events.hh>
+#include <gz/sim/Link.hh>
+#include <gz/sim/Model.hh>
+#include <gz/sim/System.hh>
+#include <gz/transport/Node.hh>
+
+namespace sim = gz::sim;
+using Vec = gz::math::Vector3d;
+
+struct Waypoint {
+  Vec position;
+  int line;  // Inbound survey line, or -1 during transit.
+};
+
+class Guide : public sim::System, public sim::ISystemConfigure,
+              public sim::ISystemPreUpdate {
+  sim::Link base;
+  sim::EventManager *events{};
+  gz::transport::Node node;
+  std::vector<gz::transport::Node::Publisher> motors;
+  std::vector<Waypoint> path;
+  size_t target = 1;
+  std::ofstream log;
+  std::mt19937 rng{20200505};
+  std::normal_distribution<double> normal;
+  Vec position, bias;
+  double trim = -4.4;  // N, initial compensation for displaced seawater.
+  double nextLog = 0;
+
+  Vec noise(double sigma) {
+    return Vec{normal(rng), normal(rng), normal(rng)} * sigma;
+  }
+
+  void command(Vec force, Vec torque) {
+    // Heavy joint axes in body coordinates. Horizontal motors have
+    // 45-degree axes, centered 5 mm aft and 11 mm below the mass center.
+    double x = force.X() / std::sqrt(8.);
+    double y = force.Y() / std::sqrt(8.);
+    double yaw = (torque.Z() + .005 * force.Y()) / (.237 * std::sqrt(8.));
+    double down = -force.Z() / 4;
+    double roll = (torque.X() - .011 * force.Y()) / (4 * .215);
+    double pitch = (torque.Y() + .011 * force.X()) / (4 * .118);
+    double thrust[] = {
+        -x-y-yaw, -x+y+yaw, x-y+yaw, x+y-yaw,
+        down+roll+pitch, down-roll+pitch, down+roll-pitch, down-roll-pitch};
+    for (size_t i = 0; i < motors.size(); ++i) {
+      gz::msgs::Double msg;
+      msg.set_data(std::clamp(thrust[i], -45., 45.));
+      motors[i].Publish(msg);
+    }
+  }
+
+ public:
+  void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &,
+                 sim::EntityComponentManager &ecm, sim::EventManager &manager) override {
+    events = &manager;
+    base = sim::Link(sim::Model(entity).LinkByName(ecm, "base_link"));
+    base.EnableVelocityChecks(ecm);
+    std::ifstream input("waypoints.txt");
+    Waypoint wp;
+    while (input >> wp.position.X() >> wp.position.Y() >> wp.position.Z() >> wp.line)
+      path.push_back(wp);
+    log.open("nav.txt");
+    if (!input.eof() || path.size() < 2 || !log) {
+      std::cerr << "Guide requires waypoints.txt and writable nav.txt\n";
+      manager.Emit<sim::events::Stop>();
+      return;
+    }
+    log << std::setprecision(12);
+    position = path.front().position;
+    bias = noise(.0006);
+    for (int i = 1; i <= 8; ++i)
+      motors.push_back(node.Advertise<gz::msgs::Double>(
+          "/model/bluerov2_heavy_multibeam_sonar/joint/thruster" +
+          std::to_string(i) + "_joint/cmd_thrust"));
+  }
+
+  void PreUpdate(const sim::UpdateInfo &info, sim::EntityComponentManager &ecm) override {
+    if (info.paused || target >= path.size()) return;
+    double t = std::chrono::duration<double>(info.simTime).count();
+    double dt = std::chrono::duration<double>(info.dt).count();
+    auto truth = base.WorldPose(ecm);
+    auto v = base.WorldLinearVelocity(ecm);
+    auto w = base.WorldAngularVelocity(ecm);
+    if (!truth || !v || !w || dt <= 0) return;
+
+    // Synthetic continuous inertial-reference velocity lock. Per-axis Gaussian
+    // noise in m/s, rad and m. Bias has a 120 s correlation time.
+    double a = std::exp(-dt / 120.);
+    bias = bias * a + noise(.0006 * std::sqrt(1 - a*a));
+    Vec body = truth->Rot().RotateVectorReverse(*v) + bias + noise(.005);
+    Vec rates = truth->Rot().RotateVectorReverse(*w) + noise(.001);
+    Vec angles = truth->Rot().Euler() + noise(.03 * GZ_PI / 180.);
+    gz::math::Quaterniond attitude(angles);
+    Vec velocity = attitude.RotateVector(body);
+    position += velocity * dt;
+    position.Z() = truth->Pos().Z() + .015 * normal(rng);
+
+    const Waypoint &wp = path[target];
+    if (t >= nextLog) {
+      log << t << ' ' << position << ' ' << angles << ' ' << wp.line << ' '
+          << target << ' ' << truth->Pos() << ' ' << truth->Rot().Euler() << '\n';
+      nextLog = t + .039;
+    }
+    Vec error = wp.position - position;
+    if (error.Length() < .12 && velocity.Length() < .18) {
+      std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
+      log.flush();
+      if (++target == path.size()) {
+        std::ofstream("complete.txt") << t << '\n';
+        events->Emit<sim::events::Stop>();
+        return;
+      }
+    }
+
+    // Independent ENU limits recapture cross-track error on axis-aligned legs.
+    double u = std::clamp(error.X(), -1., 1.);
+    double s = std::clamp(error.Y(), -.7, .7);
+    trim = std::clamp(trim + 8 * error.Z() * dt, -30., 30.);
+    Vec force(58.42 * u * std::abs(u) + 52 * (u - velocity.X()),
+              55.137 * s * std::abs(s) + 52 * (s - velocity.Y()),
+              trim + 60 * std::clamp(error.Z(), -.5, .5) - 52 * velocity.Z());
+    command(attitude.RotateVectorReverse(force), angles * -14. - rates * 3.8);
+  }
+};
+
+GZ_ADD_PLUGIN(Guide, sim::System, sim::ISystemConfigure, sim::ISystemPreUpdate)
+GZ_ADD_PLUGIN_ALIAS(Guide, "Guide")

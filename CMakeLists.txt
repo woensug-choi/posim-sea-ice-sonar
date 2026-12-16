@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(ice_guide LANGUAGES CXX)
+find_package(gz-sim10 REQUIRED)
+find_package(gz-transport15 REQUIRED)
+find_package(gz-plugin4 REQUIRED COMPONENTS register)
+add_library(guide SHARED guide.cc)
+target_compile_features(guide PRIVATE cxx_std_17)
+target_link_libraries(guide PRIVATE gz-sim10::gz-sim10 gz-transport15::core gz-plugin4::register)
