@@ -11,7 +11,7 @@ sdf="$model/description/bluerov2_heavy_multibeam_sonar/model.sdf"
 echo "18b86222f4328279a09de9641a253f07e85a0e33313fbc78ab1cdb8825b350ec  $sdf" | sha256sum -c -
 if [ "$1" = build ]; then
     gz sim --versions
-    python3 -c 'import numpy'
+    python3 -c 'import numpy, scipy.ndimage'
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
     cmake --build build -j2
     exit

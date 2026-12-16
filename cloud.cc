@@ -1,7 +1,7 @@
 #include <fstream>
 #include <iostream>
 #include <gz/msgs/pointcloud_packed.pb.h>
-#include <gz/plugin/Register.hh>
+#include <gz/plugin/RegisterMore.hh>
 #include <gz/sim/System.hh>
 #include <gz/transport/Node.hh>
 

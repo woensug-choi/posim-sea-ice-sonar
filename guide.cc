@@ -15,6 +15,7 @@
 #include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
+#include <gz/sim/Util.hh>
 #include <gz/transport/Node.hh>
 
 namespace sim = gz::sim;
@@ -98,27 +99,28 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     if (info.paused || target >= path.size()) return;
     double t = std::chrono::duration<double>(info.simTime).count();
     double dt = std::chrono::duration<double>(info.dt).count();
-    auto truth = base.WorldPose(ecm);
+    // The cached WorldPose may still be zero on the first physics tick.
+    const auto truth = sim::worldPose(base.Entity(), ecm);
     auto v = base.WorldLinearVelocity(ecm);
     auto w = base.WorldAngularVelocity(ecm);
-    if (!truth || !v || !w || dt <= 0) return;
+    if (!v || !w || dt <= 0) return;
 
     // Synthetic continuous inertial-reference velocity lock. Per-axis Gaussian
     // noise in m/s, rad and m. Bias has a 120 s correlation time.
     double a = std::exp(-dt / 120.);
     bias = bias * a + noise(.0006 * std::sqrt(1 - a*a));
-    Vec body = truth->Rot().RotateVectorReverse(*v) + bias + noise(.005);
-    Vec rates = truth->Rot().RotateVectorReverse(*w) + noise(.001);
-    Vec angles = truth->Rot().Euler() + noise(.03 * GZ_PI / 180.);
+    Vec body = truth.Rot().RotateVectorReverse(*v) + bias + noise(.005);
+    Vec rates = truth.Rot().RotateVectorReverse(*w) + noise(.001);
+    Vec angles = truth.Rot().Euler() + noise(.03 * GZ_PI / 180.);
     gz::math::Quaterniond attitude(angles);
     Vec velocity = attitude.RotateVector(body);
     position += velocity * dt;
-    position.Z() = truth->Pos().Z() + .015 * normal(rng);
+    position.Z() = truth.Pos().Z() + .015 * normal(rng);
 
     const Waypoint &wp = path[target];
     if (t >= nextLog) {
       log << t << ' ' << position << ' ' << angles << ' ' << wp.line << ' '
-          << target << ' ' << truth->Pos() << ' ' << truth->Rot().Euler() << '\n';
+          << target << ' ' << truth.Pos() << ' ' << truth.Rot().Euler() << '\n';
       nextLog = t + .039;
     }
     if (t >= nextProgress) {
