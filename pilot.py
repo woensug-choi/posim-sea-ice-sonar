@@ -41,7 +41,7 @@ def decide(policy, y, nav, stamps, readings):
         spans = np.nanmax(latest, axis=1) - np.nanmin(latest, axis=1)
         width = float(np.percentile(spans, 10))
     matches = int(np.count_nonzero(line[edges[:, 1].astype(int)] == lane))
-    return dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=3*n,
+    return dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=int(3*n),
                 width_p10_m=width, sigma_m=float(sigma), matches=matches,
                 shift_m=(corrected[-1]-xy[-1]).tolist(),
                 next_y_m=next_line(policy, y, width, sigma, matches))

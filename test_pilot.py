@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import numpy as np
@@ -26,6 +27,7 @@ class Pilot(unittest.TestCase):
         first = decide("adaptive", -46., nav, stamps, readings)
         self.assertEqual(first["next_y_m"], -23.)
         self.assertEqual(first["pings"], 39)
+        self.assertEqual(json.loads(json.dumps(first, allow_nan=False)), first)
         readings[39:] = 1.
         self.assertEqual(decide("adaptive", -46., nav, stamps, readings), first)
         with self.assertRaises(ValueError):
