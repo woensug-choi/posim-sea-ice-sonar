@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pilot_score import BUDGET, DATE, route
+from pilot_score import BUDGET, DATE, check_starts, route
 from reconstruct import cells, observe, project
 from regions import _classify
 from sonar import PACKET, pose
@@ -68,6 +68,7 @@ def evaluate(data, folder, x, y, valid, roi, groups):
 
 
 def compare(data, pilot):
+    check_starts(pilot / "fixed", pilot / "adaptive")
     with np.load(data / (DATE + ".npz")) as field:
         x, y, draft = field["x"], field["y"], field["draft"]
     roi = (abs(x) <= 60) & (abs(y[:, None]) <= 60)

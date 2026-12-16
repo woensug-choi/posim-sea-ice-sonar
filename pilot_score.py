@@ -158,10 +158,14 @@ def compare(data, folder, pair=("fixed", "adaptive")):
     return compare_runs(data, {name: folder / name for name in pair})
 
 
+def check_starts(first, second):
+    if from_hole(first) != from_hole(second):
+        raise ValueError("Mixed pilot starts")
+
+
 def compare_runs(data, runs):
     first, second = runs
-    if from_hole(runs[first]) != from_hole(runs[second]):
-        raise ValueError("Mixed pilot starts")
+    check_starts(runs[first], runs[second])
     field = dict(np.load(data / (DATE + ".npz")))
     ref = field["draft"]
     mask = ((abs(field["x"]) <= 60) & (abs(field["y"][:, None]) <= 60)

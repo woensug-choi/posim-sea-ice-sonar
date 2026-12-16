@@ -1,11 +1,23 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from pilot_coverage import summary, support, tiles
+from pilot_coverage import DATE, compare, summary, support, tiles
 
 
 class CoverageTest(unittest.TestCase):
+    def test_mixed_starts_before_grid_load(self):
+        with TemporaryDirectory() as folder:
+            pilot = Path(folder)
+            for name in ("fixed", "adaptive"):
+                (pilot / name).mkdir()
+                (pilot / name / "pilot.npz").touch()
+            (pilot / "fixed" / "from-hole.txt").write_text(DATE)
+            with self.assertRaisesRegex(ValueError, "Mixed pilot starts"):
+                compare(pilot, pilot)
+
     def test_independent_lanes(self):
         ids = np.array([[0, 0, 1, 2, 4], [0, 0, 2, 4, -1],
                         [1, 2, 2, 4, 4], [3, 3, 0, 0, 5]])
