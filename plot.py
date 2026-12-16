@@ -27,6 +27,45 @@ def panels(rows, cols, size, title):
     return fig, axes
 
 
+def profiles(data, results):
+    fig = Figure(figsize=(12, 6.6), layout="constrained")
+    FigureCanvasAgg(fig)
+    axes = fig.subplots(2, 2)
+    fig.suptitle("Simulated survey  •  Horizontal position error and median sea-ice draft",
+                 fontsize=15, weight="bold")
+    fig.supxlabel(CREDIT, fontsize=10)
+    strips = {"20200107": (-100, 70, 160), "20200505": (50, -65, 130)}
+    for (error, profile), (date, label) in zip(axes, DATES.items()):
+        x0, low, high = strips[date]
+        with np.load(data / f"{date}.npz") as field, np.load(results / date / "map.npz") as maps:
+            x, y, ref = field["x"], field["y"], field["draft"]
+            rows = (y >= low) & (y <= high)
+            strip = np.ix_(rows, np.abs(x - x0) <= 1)
+            valid = (ref[strip] >= 0) & (ref[strip] <= 18)
+            t, actual = maps["t"], maps["actual"]
+            hours = (t - t[0]) / 3600
+            for values, key, name, color, style in [
+                (ref, None, "Field", "black", "-"),
+                (maps["dr"], "xy", "DR", "#ce5700", "--"),
+                (maps["slam"], "corrected", "SLAM", "#008d87", "-."),
+            ]:
+                if key:
+                    distance = np.linalg.norm(maps[key] - actual, axis=1)
+                    error.plot(hours, distance, style, color=color, label=name)
+                samples = np.ma.masked_invalid(np.where(valid, values[strip], np.nan))
+                profile.plot(y[rows], np.ma.median(samples, axis=1), style,
+                             color=color, label=name)
+        error.set(title=label, xlabel="Elapsed time [h]", ylabel="Horizontal error [m]")
+        error.set_ylim(bottom=0)
+        profile.set(title=f"X = {x0} ± 1 m", xlabel="Y-position [m]",
+                    ylabel="Median draft [m]", xlim=(low, high))
+        profile.invert_yaxis()
+        for ax in (error, profile):
+            ax.grid(alpha=0.18)
+            ax.legend(ncols=3, fontsize=9)
+    fig.savefig(results / "profiles.png", dpi=200, bbox_inches="tight")
+
+
 def plot(data, results):
     fig, pair = panels(1, 2, (13, 7.1), "Simulated survey  •  Offline SLAM reconstruction")
     comp, grid = panels(2, 5, (18, 8.7), "Field reference and simulated survey  •  Offline SLAM")
@@ -73,6 +112,7 @@ def plot(data, results):
                   label="Draft error [m]")
     fig.savefig(results / "fig5.png", dpi=200, bbox_inches="tight")
     comp.savefig(results / "comparison.png", dpi=180, bbox_inches="tight")
+    profiles(data, results)
 
 
 if __name__ == "__main__":
