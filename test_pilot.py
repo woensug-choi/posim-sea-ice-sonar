@@ -104,27 +104,30 @@ class Pilot(unittest.TestCase):
             (folder / "from-hole.txt").write_text("20200505\n")
             with self.assertRaisesRegex(ValueError, "Mixed"):
                 compare(Path(tmp), Path(tmp))
-            for integrated, offset in ((False, 1), (True, 1), (False, 0)):
+            for integrated, offset, center in ((False, 1, False), (True, 1, False),
+                                               (True, 0, True), (False, 0, False)):
                 if integrated:
                     (folder / "adjust-depth").touch()
                     (folder / "compensate").touch()
                     (folder / "current.txt").write_text("grid")
+                    if center:
+                        (folder / "center-first").touch()
                 elif not offset:
-                    for name in ("adjust-depth", "compensate", "current.txt"):
+                    for name in ("adjust-depth", "compensate", "current.txt", "center-first"):
                         (folder / name).unlink()
-                if not offset:
                     (folder / "from-hole.txt").unlink()
                 nav = np.zeros((9+offset, 15))
                 nav[:, 0] = np.arange(1, 10+offset)+.01
                 nav[:, 8] = np.arange(1, 10+offset)
                 nav[:, 7] = -1
                 nav[offset::2, 7] = np.arange(5)
-                nav[0, 9:12] = [0, 0, -20.19] if offset else [-60, -46, -20.19]
+                nav[0, 9:12] = [0, 0, -20.19] if offset or center else [-60, -46, -20.19]
                 np.savetxt(folder / "observations.txt", nav[:, :9])
-                actions = [dict(lane=i, y_m=y, next_y_m=y+23 if i < 4 else 99,
+                ys = [0, 23, 46, -23, -46, 99] if center else [-46, -23, 0, 23, 46, 99]
+                actions = [dict(lane=i, y_m=y, next_y_m=ys[i+1],
                                 width_p10_m=None, sigma_m=.1, matches=0,
                                 last_ping_s=2*i+.9+offset)
-                           for i, y in enumerate(range(-46, 47, 23))]
+                           for i, y in enumerate(ys[:-1])]
                 if integrated:
                     for i, action in enumerate(actions):
                         action.update(width_p10_m=50., depth_m=min(20+i, 22),
@@ -142,6 +145,9 @@ class Pilot(unittest.TestCase):
                             self.assertEqual(len(plan), 10+offset)
                             np.testing.assert_array_equal(plan[0, :3], nav[0, 9:12])
                     if integrated:
+                        if center:
+                            np.testing.assert_array_equal(plan[:2], [[0, 0, -20.19, -1], [60, 0, -20.19, 0]])
+                            np.testing.assert_array_equal(plan[1::2, 1], ys[:-1])
                         np.testing.assert_allclose(plan[1::2, 2], [-20.19, -21.19, -22.19, -22.19, -22.19])
                         for key in ("depth_m", "next_depth_m"):
                             actions[-1][key] -= 1
@@ -153,6 +159,30 @@ class Pilot(unittest.TestCase):
                     nav[0, 9] += 1
                     with self.assertRaisesRegex(ValueError, "spawn"):
                         route(folder)
+
+    def test_center_markers(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from pilot_score import check_starts
+
+        with TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "fixed", Path(tmp) / "adaptive"
+            for folder in (a, b):
+                folder.mkdir()
+                (folder / "from-hole.txt").write_text("20200505")
+            marker = a / "center-first"
+            marker.touch()
+            with self.assertRaisesRegex(ValueError, "center-first"):
+                check_starts(a, b)
+            for folder in (a, b):
+                (folder / "adjust-depth").touch()
+                (folder / "compensate").touch()
+                (folder / "current.txt").write_text("grid")
+            with self.assertRaisesRegex(ValueError, "Mixed"):
+                check_starts(a, b)
+            marker.write_text("bad")
+            with self.assertRaisesRegex(ValueError, "center-first"):
+                check_starts(a, b)
 
     def test_approach(self):
         from pilot_score import approach

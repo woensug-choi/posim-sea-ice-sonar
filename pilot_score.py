@@ -19,6 +19,9 @@ def from_hole(folder):
     adjust = folder / "adjust-depth"
     flow = folder / "current.txt"
     compensate = folder / "compensate"
+    center = folder / "center-first"
+    if center.exists() and (not adjust.exists() or not center.is_file() or center.stat().st_size):
+        raise ValueError("Invalid center-first marker")
     if adjust.exists():
         if (not marker.is_file() or not flow.is_file() or not flow.stat().st_size
                 or any(not flag.is_file() or flag.stat().st_size for flag in (adjust, compensate))):
@@ -41,16 +44,19 @@ def route(folder):
     decisions = [json.loads(row) for row in (folder / "decisions.jsonl").read_text().splitlines()]
     rows = [[0, 0, -20.19, -1]] if from_hole(folder) else []
     adjust = policy == "depth" or (folder / "adjust-depth").exists()
-    offset = len(rows)
-    y, depth = -46., 20.
+    center = (folder / "center-first").exists()
+    offset = 0 if center else len(rows)
+    y, depth = (0. if center else -46.), 20.
     for i, action in enumerate(decisions):
         x = 60*(-1)**i
         z = -depth-.19
-        rows.extend([[-x, y, z, -1], [x, y, z, i]])
+        if i or not center:
+            rows.append([-x, y, z, -1])
+        rows.append([x, y, z, i])
         if ("depth_m" in action) != adjust or ("next_depth_m" in action) != adjust:
             raise ValueError("Inconsistent depth fields")
         if adjust:
-            following = next_depth(y, depth, action["width_p10_m"])
+            following = next_depth(y, depth, action["width_p10_m"], center)
             logged = [action["depth_m"], action["next_depth_m"]]
             if (not all(isinstance(value, (int, float)) and 20 <= value <= 22 for value in logged)
                     or not np.allclose(logged, [depth, following], atol=1e-6, rtol=0)):
@@ -58,10 +64,10 @@ def route(folder):
             depth = following
         if action["lane"] != i or action["y_m"] != y:
             raise ValueError("Inconsistent survey order")
-        y = next_line(policy, y, action["width_p10_m"], action["sigma_m"], action["matches"])
+        y = next_line(policy, y, action["width_p10_m"], action["sigma_m"], action["matches"], center)
         if y != action["next_y_m"]:
             raise ValueError("Inconsistent decision")
-    if y != 99 or len(rows) > 14+offset:
+    if y != 99 or len(decisions) > 7:
         raise ValueError("Missing termination")
     nav, finish = check_route(folder, DATE, np.array(rows))
     if not np.allclose(nav[0, 9:12], rows[0][:3], atol=.01, rtol=0):
@@ -175,7 +181,7 @@ def compare(data, folder, pair=("fixed", "adaptive")):
 def check_starts(first, second):
     if from_hole(first) != from_hole(second):
         raise ValueError("Mixed pilot starts")
-    for name in ("adjust-depth", "current.txt"):
+    for name in ("adjust-depth", "current.txt", "center-first"):
         if (first / name).exists() != (second / name).exists():
             raise ValueError("Mixed pilot modes")
     if (first / "adjust-depth").exists():
