@@ -1,6 +1,5 @@
 """Compare recorded field and simulated tracks on MOSAiC Fig. 5b."""
 import argparse
-import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -10,29 +9,25 @@ from matplotlib.figure import Figure
 from matplotlib.image import imread
 
 from fetch import paper_figure
-from field_track import SURVEYS
+from field_track import SURVEYS, telemetry
 from reconstruct import FIG5_EXTENT
 
 
 def field_track(data):
     child, day, start, end, expected = next(s for s in SURVEYS if s[0] == "952745")
-    raw = (data / f"{child}.tab").read_bytes()
-    if hashlib.sha256(raw).hexdigest() != expected:
-        raise ValueError(f"SHA-256 mismatch for PANGAEA.{child}")
-    rows = raw.decode().split("*/\n")[1].splitlines()[1:]
-    table = np.loadtxt(rows, dtype=str, delimiter="\t", usecols=(0, 2, 3, 4, 6))
-    times = table[:, 0].astype("datetime64[s]")
-    if np.any(times[1:] < times[:-1]):
-        raise ValueError("Unordered telemetry")
-    window = (times >= np.datetime64(day + "T" + start)) & (times <= np.datetime64(day + "T" + end))
-    t, idx, count = np.unique(times[window], return_index=True, return_counts=True)
-    x, y, q, depth = table[window, 1:].astype(float).T
-    flags = np.maximum.reduceat(q, idx)
-    values, counts = np.unique(flags, return_counts=True)
-    print("Field seconds by worst flag", dict(zip(values.tolist(), counts.tolist())))
-    print("Field first and last UTC", t[0], t[-1])
-    means = [np.add.reduceat(a, idx) / count for a in (x, y, depth)]
-    return (t - t[0]).astype(float), *means, flags <= 2
+    _, t, x, y, z, q = telemetry(data, child, expected)
+    window = (t >= np.datetime64(day + "T" + start)) & (t <= np.datetime64(day + "T" + end))
+    t = t[window]
+    return (t - t[0]).astype(float), x[window], y[window], z[window], q[window] <= 2
+
+
+def panel_image(data):
+    # Pixel centres of the seven major ticks on each axis in the 1646 x 760 PNG:
+    # u = 1152.417 + 1.025657 X, v = 339.364 - 1.025736 Y.
+    original = imread(paper_figure(data))[13:667, 815:1512]
+    bounds = ((814.5-1152.417)/1.025657, (1511.5-1152.417)/1.025657,
+              (339.364-666.5)/1.025736, (339.364-12.5)/1.025736)
+    return original, bounds
 
 
 def simulated_track(results):
@@ -89,15 +84,13 @@ def draw_track(ax, profile, name, track):
 
 def comparison(data, results):
     field, sim = field_track(data), simulated_track(results)
-    # Same tick-centre calibration and crop as plot.comparison.
-    original = imread(paper_figure(data))[13:667, 815:1512]
-    bounds = ((814.5-1152.417)/1.025657, (1511.5-1152.417)/1.025657,
-              (339.364-666.5)/1.025736, (339.364-12.5)/1.025736)
+    original, bounds = panel_image(data)
     fig = Figure(figsize=(14, 11))
     FigureCanvasAgg(fig)
     maps, profiles = fig.subplots(2, 2, height_ratios=(4, 1), sharey="row")
     fig.subplots_adjust(left=.075, right=.97, top=.90, bottom=.17, hspace=.27, wspace=.14)
-    fig.suptitle("MOSAiC   /   5 May 2020     •     Survey tracks and depth", y=.985,
+    stage = "" if (results / "complete.txt").exists() else "   /   Partial simulation"
+    fig.suptitle("MOSAiC   /   5 May 2020     •     Survey tracks and depth"+stage, y=.985,
                  fontsize=17, weight="bold")
     fig.text(.5, .945, "Orange star = first position     •     Red ring = access hole (0, 0)"
              "     •     Arrow = early travel direction     •     Grey = field flag > 2", ha="center")

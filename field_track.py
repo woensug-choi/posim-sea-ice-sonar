@@ -20,7 +20,7 @@ SURVEYS = [
 ]
 
 
-def summarize(directory, child, day, start, end, expected):
+def telemetry(directory, child, expected):
     path = directory / f"{child}.tab"
     doi = f"10.1594/PANGAEA.{child}"
     if path.exists():
@@ -43,6 +43,11 @@ def summarize(directory, child, day, start, end, expected):
         raise ValueError("Unordered telemetry")
     x, y, z = [np.add.reduceat(a, idx) / count for a in (x, y, depth)]
     q = np.maximum.reduceat(quality, idx)
+    return len(rows), t, x, y, z, q
+
+
+def summarize(directory, child, day, start, end, expected):
+    rows, t, x, y, z, q = telemetry(directory, child, expected)
     window = (t >= np.datetime64(day + "T" + start)) & (t <= np.datetime64(day + "T" + end))
     # Within 3 m of the published nominal 20 m standard survey depth.
     candidate = window & (abs(z - 20) <= 3)
@@ -53,7 +58,7 @@ def summarize(directory, child, day, start, end, expected):
     dx, dy = x[i + 30] - x[i], y[i + 30] - y[i]
     distance = np.hypot(dx, dy)
     angle = np.degrees(np.arctan2(dy, dx)) % 180
-    return dict(doi=doi, sha256=expected, day=day, rows=len(rows),
+    return dict(doi=f"10.1594/PANGAEA.{child}", sha256=expected, day=day, rows=rows,
                 first=str(t[0]), last=str(t[-1]), window_seconds=int(window.sum()),
                 candidate_seconds=int(candidate.sum()), valid_chord_seconds=len(i) * 30,
                 chord_length_m=distance.sum(),

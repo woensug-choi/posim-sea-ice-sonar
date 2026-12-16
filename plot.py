@@ -6,12 +6,12 @@ from pathlib import Path
 import numpy as np
 from matplotlib import patheffects
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.collections import LineCollection
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
-from matplotlib.image import imread
 from matplotlib.ticker import MultipleLocator
 
-from fetch import paper_figure
+from track_plot import field_track, panel_image
 from reconstruct import FIG5_EXTENT, field_frame
 
 DATES = {"20200107": "5a  •  7 January 2020", "20200505": "5b  •  5 May 2020"}
@@ -49,18 +49,15 @@ def track(ax, path):
 
 def comparison(data, results, field, estimate, survey, extended, path, progress=""):
     """Use the paper only for display. Residuals use the published numeric grid."""
-    # Pixel centres of the seven major ticks on each axis in the 1646 x 760 PNG:
-    # u = 1152.417 + 1.025657 X, v = 339.364 - 1.025736 Y.
-    original = imread(paper_figure(data))[13:667, 815:1512]
-    bounds = ((814.5-1152.417)/1.025657, (1511.5-1152.417)/1.025657,
-              (339.364-666.5)/1.025736, (339.364-12.5)/1.025736)
+    original, bounds = panel_image(data)
+    t, x, y, _, good = field_track(data)
     fig = Figure(figsize=(18.8, 7.6))
     FigureCanvasAgg(fig)
     left, middle, right = fig.subplots(1, 3, sharex=True, sharey=True)
     fig.subplots_adjust(left=.043, right=.986, bottom=.235, top=.869, wspace=.046)
     fig.suptitle("MOSAiC   /   5 May 2020      •      BlueROV2 Heavy + upward sonar" + progress,
                  y=.983, fontsize=17, weight="bold")
-    for ax, name in zip((left, middle, right), ("Fig. 5b   /   Published map",
+    for ax, name in zip((left, middle, right), ("Fig. 5b   /   MOSAiC ROV track",
                          "SLAM reconstruction over Fig. 5b", "Draft error   /   SLAM − field")):
         ax.set_title(name, fontsize=13, pad=9)
         ax.set(aspect="equal", xlim=FIG5_EXTENT[:2], ylim=FIG5_EXTENT[2:])
@@ -71,6 +68,17 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
     left.set_ylabel("Y-position [m]")
     for ax, opacity in ((left, 1.), (middle, .44)):
         ax.imshow(original, extent=bounds, origin="upper", alpha=opacity)
+    # The telemetry includes transits. Avoid interpolating missing fixes.
+    xy = np.column_stack((x, y))
+    segments = np.stack((xy[:-1], xy[1:]), axis=1)
+    adjacent = np.diff(t) == 1
+    reliable = good[1:] & good[:-1]
+    left.add_collection(LineCollection(segments[adjacent], colors="#253449", linewidths=1.75,
+                                       capstyle="round", zorder=3))
+    for include, color in [(~reliable, "#b0b4be"), (reliable, "#ffda37")]:
+        left.add_collection(LineCollection(segments[adjacent & include], colors=color,
+                                           linewidths=1.05, capstyle="round", zorder=4))
+    left.scatter(0, 0, s=76, facecolors="none", edgecolors="#e30e25", linewidths=1.6, zorder=5)
     draft = middle.imshow(survey, extent=FIG5_EXTENT, origin="lower", vmin=0, vmax=4,
                           cmap=BLUE, alpha=.88, interpolation="nearest")
     # Retain the full footprint while distinguishing extrapolated ice.
@@ -91,10 +99,11 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
         bar = fig.colorbar(layer, cax=fig.add_axes([x, .152, width, .018]),
                            orientation="horizontal", ticks=ticks, extend=extend)
         bar.set_label(label, fontsize=10)
-    fig.text(.51, .046, "X-position [m]    •    Orange = estimated track    •    Hatching = extended terrain"
-             "    •    Grey on error map = no comparison", ha="center", fontsize=10)
-    fig.text(.51, .012, "Anhaus et al. (2025)   /   Fig. 5b cropped and overlaid   /   "
-             "doi.org/10.1038/s41597-025-05223-1    •    PANGAEA.971872    •    "
+    fig.text(.51, .05, "X-position [m]    •    Yellow = field track (grey = low quality)    •    "
+             "Orange = SLAM track    •    Hatching = extended terrain    •    Grey on right = no comparison",
+             ha="center", fontsize=10)
+    fig.text(.51, .012, "Anhaus et al.   /   Fig. 5b cropped and overlaid   /   "
+             "doi.org/10.1038/s41597-025-05223-1    •    PANGAEA.971872 + 952745    •    "
              "creativecommons.org/licenses/by/4.0/", ha="center", fontsize=9, color="#46576a")
     fig.savefig(results / ("progress.png" if progress else "comparison.png"), dpi=200)
 
