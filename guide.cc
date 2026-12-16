@@ -1,6 +1,9 @@
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -34,7 +37,8 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   std::vector<gz::transport::Node::Publisher> motors;
   std::vector<Waypoint> path;
   size_t target = 1;
-  std::ofstream log;
+  std::ofstream log, observations;
+  Vec correction{0, 0, 0};
   std::mt19937 rng{20200505};
   std::normal_distribution<double> normal;
   Vec position, bias;
@@ -64,6 +68,38 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     }
   }
 
+  bool updatePath(const Waypoint &wp) {
+    observations.flush();
+    std::error_code ec;
+    std::filesystem::remove("response.txt", ec);
+    if (ec || !observations || !log || std::system("timeout -k 5 90 python3 -m pilot") != 0)
+      return false;
+
+    std::ifstream response("response.txt");
+    double x, y, next;
+    char extra;
+    if (!(response >> x) || !std::isspace(response.peek()) ||
+        !(response >> y) || !std::isspace(response.peek()) ||
+        !(response >> next) || (response >> extra) || !response.eof() ||
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(next))
+      return false;
+    if (next == 99) return wp.position.Y() == 46;
+    if (next <= -46 || next > 46 || next <= wp.position.Y() || wp.line >= 6)
+      return false;
+
+    correction = Vec{x, y, 0};
+    double edge = wp.position.X();
+    int line = wp.line + 1;
+    std::ofstream output("waypoints.txt", std::ios::app);
+    output << std::setprecision(17) << edge << ' ' << next << " -20.19 -1\n"
+           << -edge << ' ' << next << " -20.19 " << line << '\n';
+    output.close();
+    if (!output) return false;
+    path.push_back({Vec{edge, next, -20.19}, -1});
+    path.push_back({Vec{-edge, next, -20.19}, line});
+    return true;
+  }
+
  public:
   void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &config,
                  sim::EntityComponentManager &ecm, sim::EventManager &manager) override {
@@ -82,6 +118,15 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       return;
     }
     log << std::setprecision(12);
+    if (std::filesystem::exists("policy.txt")) {
+      observations.open("observations.txt");
+      if (!observations) {
+        std::cerr << "Guide requires writable observations.txt\n";
+        manager.Emit<sim::events::Stop>();
+        return;
+      }
+      observations << std::setprecision(12);
+    }
     position = path.front().position;
     bias = noise(.0006);
     std::cout << std::setprecision(12) << "Guide speed " << speed
@@ -117,10 +162,13 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     position += velocity * dt;
     position.Z() = truth.Pos().Z() + .015 * normal(rng);
 
-    const Waypoint &wp = path[target];
+    const Waypoint wp = path[target];
     if (t >= nextLog) {
       log << t << ' ' << position << ' ' << angles << ' ' << wp.line << ' '
           << target << ' ' << truth.Pos() << ' ' << truth.Rot().Euler() << '\n';
+      if (observations.is_open())
+        observations << t << ' ' << position << ' ' << angles << ' ' << wp.line << ' '
+                     << target << '\n';
       nextLog = t + .039;
     }
     if (t >= nextProgress) {
@@ -129,11 +177,17 @@ class Guide : public sim::System, public sim::ISystemConfigure,
                 << position << " bias=" << bias << std::endl;
       nextProgress += 100;
     }
-    Vec error = wp.position - position;
+    Vec error = wp.position - position - correction;
     if (error.Length() < .12 && velocity.Length() < .18) {
       std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
       log.flush();
-      if (++target == path.size()) {
+      ++target;
+      if (target == path.size() && observations.is_open() && wp.line >= 0 && !updatePath(wp)) {
+        std::cerr << "Pilot failed or returned an invalid response at waypoint " << target - 1 << '\n';
+        events->Emit<sim::events::Stop>();
+        return;
+      }
+      if (target == path.size()) {
         std::ofstream("complete.txt") << t << '\n';
         events->Emit<sim::events::Stop>();
         return;

@@ -17,6 +17,7 @@ if [ "$1" = build ]; then
     exit
 fi
 python3 scene.py "$sdf" "$@"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 cd "$2"
 timeout -k 20 "${DEADLINE:-39600}" gz sim -s -r --headless-rendering -v 3 "$PWD/world.sdf" >sim.log 2>&1
 test -s complete.txt

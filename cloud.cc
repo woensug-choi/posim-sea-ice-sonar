@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <gz/msgs/pointcloud_packed.pb.h>
@@ -8,6 +9,7 @@
 // Record the middle elevation row, in the upward sensor's own XYZ frame.
 class Cloud : public gz::sim::System, public gz::sim::ISystemConfigure {
   std::ofstream stream;
+  bool pilot = false;
   gz::transport::Node node;
 
   void record(const gz::msgs::PointCloudPacked &msg) {
@@ -24,11 +26,13 @@ class Cloud : public gz::sim::System, public gz::sim::ISystemConfigure {
     const char *row = msg.data().data() + msg.row_step();
     for (unsigned i = 0; i < msg.width(); ++i)
       stream.write(row + i * msg.point_step(), 3 * sizeof(float));
+    if (pilot) stream.flush();
   }
 
  public:
   void Configure(const gz::sim::Entity &, const std::shared_ptr<const sdf::Element> &,
                  gz::sim::EntityComponentManager &, gz::sim::EventManager &) override {
+    pilot = std::filesystem::exists("policy.txt");
     stream.open("cloud.bin", std::ios::binary);
     node.Subscribe("/model/bluerov2_heavy_multibeam_sonar/multibeam_sonar/point_cloud",
                    &Cloud::record, this);
