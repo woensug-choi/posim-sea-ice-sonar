@@ -51,12 +51,15 @@ def trace(scene, poses):
 
 
 def navigation(folder, date, short=False):
+    return check_route(folder, date, waypoints(date, check=short and date != "plate"))
+
+
+def check_route(folder, date, expected):
     nav = np.loadtxt(folder / "nav.txt")
     finish = float((folder / "complete.txt").read_text())
     if nav.ndim != 2 or nav.shape[1] != 15 or not np.isfinite(nav).all() or not np.all(np.diff(nav[:, 0]) > 0):
         raise ValueError("Incomplete navigation log")
     plan = np.loadtxt(folder / "waypoints.txt")
-    expected = waypoints(date, check=short and date != "plate")
     if plan.shape != expected.shape or not np.allclose(plan, expected, atol=1e-6, rtol=0):
         raise ValueError("Run does not match the survey plan")
     world = ET.parse(folder / "world.sdf")

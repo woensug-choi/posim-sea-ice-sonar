@@ -30,3 +30,12 @@ class Pilot(unittest.TestCase):
         self.assertEqual(decide("adaptive", -46., nav, stamps, readings), first)
         with self.assertRaises(ValueError):
             decide("adaptive", -46., np.zeros((100, 15)), stamps, readings)
+
+    def test_goal_time_uses_second_hit_and_cell_area(self):
+        from pilot_score import crossing
+        idx = np.array([[0, 0, -1], [1, 2, 0], [-1, 2, 3]])
+        times = np.array([.3, .6, .9])
+        reached, fraction = crossing(idx, times, np.array([2., 1., 7., 0.]))
+        self.assertEqual(reached, 2)
+        np.testing.assert_allclose(fraction, [.2, .2, .9])
+        self.assertIsNone(crossing(idx[:2], times[:2], np.ones(4))[0])

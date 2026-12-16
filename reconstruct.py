@@ -247,8 +247,10 @@ def reconstruct(data, folder, date, noisy, check=False, central=False):
     suffix = "_central" if central else "_noisy" if noisy else ""
     if not suffix:
         from regions import evaluate
-        summary["regions"] = evaluate(field["x"], field["y"], field["draft"], t, line,
-                                      actual, xy, corrected, real_offsets, edges)
+        samples = (field["x"], field["y"], field["draft"], t, line, actual, xy,
+                   corrected, real_offsets, edges)
+        summary["regions"] = evaluate(*samples)
+        summary["flat_10m"] = evaluate(*samples, size=10)["flat"]
         survey, extended, summary["extent"] = survey_extent(
             actual, corrected, offsets, draft, real_offsets)
         np.savez(folder / "extent.npz", survey=survey, extended=extended)

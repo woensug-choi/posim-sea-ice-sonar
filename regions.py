@@ -40,8 +40,8 @@ def _summary(windows, ridge):
     return result
 
 
-def evaluate(x, y, ref, t, line, actual, xy, corrected, real_offsets, edges):
-    """Score paired ping positions in disjoint 30 m windows on cardinal legs."""
+def evaluate(x, y, ref, t, line, actual, xy, corrected, real_offsets, edges, size=30):
+    """Score paired ping positions in disjoint square windows on cardinal legs."""
     from reconstruct import cells
 
     dx, dy = np.gradient(x), np.gradient(y)
@@ -55,22 +55,22 @@ def evaluate(x, y, ref, t, line, actual, xy, corrected, real_offsets, edges):
         path = actual[rows]
         cross = np.argmin(abs(path[-1] - path[0]))
         arc = np.r_[0., np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-        full = int(arc[-1] // 30)
-        stops = np.searchsorted(arc, 30 * np.arange(full + 1))
-        if arc[-1] > 30 * full or not full:
+        full = int(arc[-1] // size)
+        stops = np.searchsorted(arc, size * np.arange(full + 1))
+        if arc[-1] > size * full or not full:
             counts["partial"] += 1
         else:
             stops[-1] = len(rows)  # Include the exact terminal ping once.
         for start, stop in zip(stops, stops[1:]):
             ids = rows[start:stop]
             offsets = real_offsets[ids]
-            hits = (actual[ids, None] + offsets)[abs(offsets[..., cross]) <= 15]
+            hits = (actual[ids, None] + offsets)[abs(offsets[..., cross]) <= size/2]
             idx = cells(x, y, hits)
             idx, n = np.unique(idx[idx >= 0], return_counts=True)
             depth = ref.ravel()[idx]
             valid = (n >= 2) & (depth >= 0) & (depth <= 18)
             r, c = np.divmod(idx[valid], len(x))
-            if (dx[c] * dy[r]).sum() < .70 * 900:
+            if (dx[c] * dy[r]).sum() < .70 * size**2:
                 counts["dropped"] += 1
                 continue
             kind, axes = _classify(np.column_stack((x[c], y[r])), depth[valid])
