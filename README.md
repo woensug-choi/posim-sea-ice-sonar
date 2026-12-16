@@ -66,7 +66,7 @@ python timing.py "$out"
 
 ## 짧은 제어 시험과 관측 간격 점검
 
-앞의 평판·왕복 검사를 통과하면 전체 임무와 별개로 아래 시험을 할 수 있다. 각 명령은 저장소 루트에서 실행한다. 임무마다 새 출력 경로가 필요하다. 생성된 `cloud.bin`, `nav.txt`, `decisions.jsonl`과 실행 환경을 보관하면 다시 주행하지 않고 재채점할 수 있다.
+앞의 평판·왕복 검사를 통과하면 전체 임무와 별개로 아래 시험을 할 수 있다. 각 명령은 저장소 루트에서 실행한다. 임무마다 새 출력 경로가 필요하다. 실행 환경, `runs/data` 원자료와 각 임무의 출력 디렉터리 전체를 보관하면 다시 주행하지 않고 재채점할 수 있다.
 
 ```bash
 day=20200505
@@ -86,14 +86,15 @@ python pilot_coverage.py runs/data runs/pilot > runs/pilot/coverage-exploratory.
 
 for policy in fixed depth; do
   run_ice_posim run.sh "$day" "runs/depth/$policy" --pilot "$policy" --data runs/data
+  python timing.py "runs/depth/$policy"
 done
 python pilot_score.py runs/data runs/depth --pair fixed depth
 python pilot_plot.py runs/data runs/depth
 ```
 
-`pilot.json`의 `target`은 실제 관측 면적 90%에 처음 도달할 때까지의 관측으로 다시 푼 지도다. `budget`은 최대 1,100초까지의 결과다. 먼저 끝나면 마지막 지도를 유지한다. `control.json`은 실제 항법을 합성 평면과 능선 위에서 재생한 대조 시험이다. `coverage-exploratory.json`의 중복은 두 개 이상의 다른 측선에서 각각 두 빔 이상 관측한 칸이다. 시간 계측은 `timing.json`에서 확인한다. POSIM 1.2.0은 설정 0과 1을 모두 1로 처리하며 기본값은 1이다.
+`pilot.json`의 `target`은 실제 관측 면적 90%에 처음 도달할 때까지의 관측으로 다시 푼 지도다. `budget`은 최대 1,100초까지의 결과다. 먼저 끝나면 마지막 지도를 유지한다. 수심 결과는 `runs/depth/pilot.json`과 `runs/depth/pilot.png`에 생성된다. 이번 기록은 이를 `runs/depth.json`과 `runs/depth.png`에도 복사했다. `control.json`은 실제 항법을 합성 평면과 능선 위에서 재생한 대조 시험이다. `coverage-exploratory.json`의 중복은 두 개 이상의 다른 측선에서 각각 두 빔 이상 관측한 칸이다. 시간 계측은 `timing.json`에서 확인한다. POSIM 1.2.0은 설정 0과 1을 모두 1로 처리하며 기본값은 1이다.
 
-[Ocean City ADCP 자료](https://doi.pangaea.de/10.1594/PANGAEA.934792)를 받아 해빙 상대 평균 흐름을 만든다. X=동, Y=북 가정과 흘수에 따른 공간 배율은 시험 조건이다. 자세한 계산은 연구노트 첫 부분에 있다. 두 방향의 물리 응답을 먼저 검사한다.
+[Ocean City ADCP 자료](https://doi.pangaea.de/10.1594/PANGAEA.934792)를 받아 해빙 상대 평균 흐름을 만든다. X=동, Y=북 가정과 흘수에 따른 공간 배율은 시험 조건이다. 자세한 계산은 연구노트의 유속 절에 있다. 두 방향의 물리 응답을 먼저 검사한다.
 
 ```bash
 flow=runs/current
