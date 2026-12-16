@@ -17,10 +17,13 @@ RATE = 9.37
 
 
 def terrain(data, date):
+    return mesh(*grid(data, date))
+
+
+def mesh(x, y, z):
     from embreex.mesh_construction import TriangleMesh
     from embreex.rtcore_scene import EmbreeScene
 
-    x, y, z = grid(data, date)
     vertices = np.stack([*np.meshgrid(x, y), -z], axis=2).reshape(-1, 3).astype("f")
     n = len(x)
     k = np.arange(z.size, dtype="i").reshape(z.shape)[:-1, :-1].ravel()
