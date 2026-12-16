@@ -54,8 +54,9 @@ def plot(data, folder):
             track(ax, path)
             label = f"{policy.capitalize()}   •   t90 {target}"
             approach = report[policy].get("approach_s", 0)
-            if approach > 0:
+            if (run / "from-hole.txt").is_file():
                 hole_ring(ax)
+            if approach > 0:
                 segment = path[survey["t"] <= approach]
                 if len(segment) >= 3:
                     ax.annotate("", xy=segment[2*len(segment)//3], xytext=segment[len(segment)//3],

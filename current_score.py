@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from pilot_score import DATE, compare_runs
+from pilot_score import DATE, check_starts, compare_runs
 from reconstruct import rmse
 from sonar import navigation
 
@@ -46,7 +46,7 @@ def telemetry(path, nav, enabled):
     return dict(current_rmse_m_s=rmse(error), current_rmse_after_10s_m_s=rmse(error[steady]))
 
 
-def tracking(nav, plan, limit):
+def tracking(nav, plan, limit, center_first=False):
     x, y = nav[:, 9:11].T
     vx = np.gradient(x, nav[:, 0])
     lane = nav[:, 7].astype(int)
@@ -63,6 +63,9 @@ def tracking(nav, plan, limit):
     cross = y-legs[lane, 1]
     sign = np.where(lane % 2 == 0, 1, -1)
     survey = (lane >= 0) & (abs(x) <= limit)
+    if center_first:
+        # The first half-line accelerates from the hole rather than X = -60.
+        survey &= (lane != 0) | (x >= 10)
     speed = sign*vx
     stats = {}
     for name, mask in (("forward", survey & (sign == 1)), ("reverse", survey & (sign == -1)),
@@ -105,6 +108,8 @@ def compare(data, folder, check=False, integrated=False):
         runs = {mode: folder / ("check-"+mode) if check else folder / mode / "fixed"
                 for mode in ("off", "on")}
     first, second = runs.values()
+    if integrated:
+        check_starts(first, second)
     for name in ("world.sdf", "current.txt"):
         if (first / name).read_bytes() != (second / name).read_bytes():
             raise ValueError("Mismatched "+name)
@@ -127,7 +132,7 @@ def compare(data, folder, check=False, integrated=False):
             raise ValueError("Wrong compensation marker")
         nav = navigation(path, DATE, short=True)[0] if check else np.loadtxt(path / "nav.txt")
         report[mode] = telemetry(path / "current.csv", nav, enabled)
-        stats, cross = tracking(nav, plan, limit)
+        stats, cross = tracking(nav, plan, limit, (path / "center-first").is_file())
         report[mode]["tracking"] = stats
         tracks[mode] = nav, cross
     if check:

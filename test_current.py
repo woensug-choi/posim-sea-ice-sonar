@@ -60,6 +60,10 @@ class Current(unittest.TestCase):
                 log[:, 11] = log[:, 14] = 1
                 np.savetxt(run / "current.csv", log, delimiter=",", header=HEADER, comments="")
             compare(None, folder, integrated=True)
+            (run / "center-first").touch()
+            with self.assertRaises(ValueError):
+                compare(None, folder, integrated=True)
+            (run / "center-first").unlink()
             report = json.loads((folder / "current.json").read_text())
             for policy in ("fixed", "adaptive"):
                 total = report[policy]["tracking"]["total"]
@@ -80,6 +84,18 @@ class Current(unittest.TestCase):
             np.savetxt(run / "current.csv", log, delimiter=",", header=HEADER, comments="")
             with self.assertRaisesRegex(ValueError, "compensation state"):
                 compare(None, folder, integrated=True)
+
+    def test_half_lane_startup(self):
+        plan = np.array([[0, 0, -20.19, -1], [60, 0, -20.19, 0],
+                         [60, 23, -21.19, -1], [-60, 23, -21.19, 1]])
+        nav = np.zeros((7, 15))
+        nav[:, 0] = np.arange(7)
+        nav[:, 7] = [0, 0, 0, -1, 1, 1, 1]
+        nav[:, 9] = [0, 9, 11, 60, 48, 0, -50]
+        stats, cross = tracking(nav, plan, 50, center_first=True)
+        self.assertEqual(stats["forward"]["samples"], 1)
+        self.assertEqual(stats["reverse"]["samples"], 3)
+        self.assertTrue(np.isnan(cross[:2]).all())
 
     def test_startup_and_force(self):
         rows = np.zeros((22, 15))
