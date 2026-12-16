@@ -1,11 +1,66 @@
-# POSIM 해빙 밑면 탐사: 형상 기반 SLAM과 적응형 매핑
+# POSIM 해빙 밑면 탐사와 형상 기반 SLAM
 
-**연구 질문:** 해빙 밑면 형상을 모르는 상태에서, 상향 멀티빔 소나가 실제로 훑은 범위를 바탕으로 다음 측선을 고르면 고정 지그재그보다 같은 품질의 지도를 더 빨리 만들 수 있는가?
+[MOSAiC 논문 그림 5](https://pmc.ncbi.nlm.nih.gov/articles/PMC12141493/#Fig5)의 2020년 1월 7일과 5월 5일 해빙을 각각 별도 장면으로 만든다. [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)에서 BlueROV2 Heavy의 추진기 8개로 지그재그 경로를 따라가며 상향 멀티빔 점군을 기록한다. 같은 기록에서 추측항법과 오프라인 SLAM으로 지도를 만들고, 실측 흘수와 비교한다. 흘수는 수면에서 얼음 밑면까지의 깊이다.
 
-- **비교:** 고정 간격 지그재그 vs. 새로 관측할 면적이 큰 측선을 고르는 적응형 탐사.
-- **지도 비공개:** MOSAiC 실측 흘수로 만든 해빙 형상은 POSIM 장면 구성과 사후 채점에만 사용한다. 로봇에는 조사 경계와 탐사 중 얻은 관측만 제공한다.
-- **검증 순서:** 먼저 같은 측선에서 IMU·DVL·압력 기반 항법만 쓴 경우와 해빙 형상으로 위치를 보정한 경우를 비교한다. 다음에는 두 방식에 동일한 SLAM을 적용하고 고정·적응형 측선을 비교한다.
-- **범위:** 상향 센서의 시야 안에서 얻은 시뮬레이터 기하 점군을 모의 관측치로 사용한다. 실제 해빙의 음향 반향 모델과 반향 기반 검출은 후속 연구다.
-- **상태:** 연구 설계 단계. 메시 생성, 제어 노드 구현, 비교 실험은 아직 하지 않았다.
+## 재현 범위
 
-[연구 인수인계: 데이터, 구현 범위와 평가 기준](HANDOFF.md)
+- 현장에서는 M500 ROV와 Imagenex DT101을 썼다. 시뮬레이션은 Heavy의 부력·유체력·추진기를 쓰고, POSIM P900 외형의 지름을 유지하며 길이를 줄여 원통 부분을 중앙 하우징 안에 배치했다. `base_link` 기준 방사 중심은 +143 mm, 헤드 상단은 약 +152 mm, 레일 상단은 +137 mm다. 충돌 형상에는 노출된 헤드를 원기둥으로 근사했다. 가상 수심 기준점은 +190 mm여서 수심 20 m일 때 소나 중심은 약 20.047 m다. 실제 장비의 기계 설계나 질량을 검증한 모델은 아니다.
+- 480개 빔, 횡방향 120°, 진행방향 3°를 3개 광선으로 표본화한다. 설정은 240 kHz, 음속 1,436 m/s, 최대 거리 70 m, 9.37 Hz다. POSIM의 기하 점군에서 중앙 행을 읽고 연속 세 핑의 같은 빔 거리를 평균한다. CPU 음향 계산의 대역폭은 2 kHz로 간소화했다. 실측 빔 폭 0.75°, 후방산란, 신호 검출, CARIS 수동 편집은 모사하지 않았다.
+- 두 날짜의 공개 위치 기록으로 주된 측선 방향과 속도를 정했다. 탐사 반경 300 m, 측선 간격 23 m, 직선 측선 25개로 계획했다. 시작점에서 49개 목표점을 차례대로 따라간다. 1월은 Y축 방향 0.55 m/s, 5월은 X축 방향 0.72 m/s다. 기수 방향을 유지한 채 전진과 후진을 교대한다. 논문에 나온 조사 방식에서 정한 경로이며 현장 항적의 일대일 재생은 아니다.
+- `guide.cc`가 모의 동체 속도·자세·각속도·압력 수심으로 추력 명령을 계산한다. 속도 기준은 빙판 고정 좌표계에서 연속 추적을 가정한다. 실제 DVL의 잠금·손실과 ArduSub GUIDED 펌웨어를 시험하지 않았다. 해류, 테더 장력, 해빙 이동·변형은 제외했다.
+- `slam.py`는 이웃한 관측 영역의 흘수를 0.4 m 격자에 투영하고 약 30 m 구간의 수평 변위를 정합한다. 형상이 단조롭거나 정합이 불안정하면 제약을 거른다. 첫 위치를 고정하고 항법과 정합 제약을 결합해 XY만 보정한다. 경로 제어에는 보정 결과를 되먹이지 않는다. [적응형 탐사 계획](HANDOFF.md)은 후속 단계다.
+
+## 실행
+
+Linux amd64 Docker와 호스트 Python 3.13을 사용한다. 새 작업 폴더에서 시작한다. 각 출력 디렉터리는 한 번만 만들 수 있다. 원자료의 해시와 이미지 안의 Heavy 모델 해시를 확인한 뒤 진행한다. POSIM 개발 호스트에서는 해당 기기의 격리 실행·저장소 규칙을 먼저 적용한다.
+
+```bash
+set -e
+python3.13 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest -v
+python fetch.py runs/data
+python field_track.py runs/data > runs/data/track.json
+image=ioeslab/posim@sha256:43e5d459a8d20677c8547d6a9d46b3e8dcf034308da206681552b65a0da29d30
+docker pull --platform linux/amd64 "$image"
+run_ice_posim() {
+  docker run --rm --network none --cpus 4 -v "$PWD:/work" -w /work "$image" bash "$@"
+}
+run_ice_posim run.sh build
+run_ice_posim run.sh plate runs/plate
+python sonar.py runs/data runs/plate plate
+for day in 20200107 20200505; do
+  run_ice_posim run.sh "$day" "runs/check/$day" --check --data runs/data
+  python sonar.py runs/data "runs/check/$day" "$day"
+  python reconstruct.py runs/data "runs/check/$day" "$day" --check
+done
+run_ice_posim capture.sh runs/check/20200505 runs/view 28.13
+```
+
+`runs/view/mount.png`와 `floe.png`는 가장 가까운 기록 시각의 기체 자세를 고정하고 같은 지형에 조명과 카메라를 추가한 Gazebo 화면이다. 평판 검사는 흘수 2 m와 좌현 돌출부 4 m를 구별한다. 두 해빙 검사는 POSIM 거리와 동일 자세의 삼각형 첫 교차 거리를 비교한다. 유효 여부 일치율 99% 이상, 절대 거리 차이의 중앙값 5 cm 이하, 95백분위수 25 cm 이하가 통과 기준이다.
+
+전체 임무는 날짜마다 12.88 km이며 CPU 렌더링에 수 시간이 걸릴 수 있다. 아래 명령은 완주한 한 기록을 세 번 처리한다.
+
+```bash
+for day in 20200107 20200505; do
+  out="runs/native/$day"
+  run_ice_posim run.sh "$day" "$out" --data runs/data
+  python reconstruct.py runs/data "$out" "$day"
+  python reconstruct.py runs/data "$out" "$day" --central
+  python reconstruct.py runs/data "$out" "$day" --noisy
+  python sensitivity.py runs/data "$out" "$day"
+done
+python plot.py runs/data runs/native
+```
+
+- `fig5.png`는 두 날짜의 복원 지도다. `comparison.png`는 기준 격자, 추측항법, SLAM, 오차와 항적을 비교한다. `profiles.png`는 수평 오차와 폭 2 m인 두 단면을 보여준다. 회색은 실측 유효 격자 안의 관측 부족, 흰색은 평가 범위 밖이다.
+- `score.json`의 `truth`는 실제 모의 자세에서 세 핑 중 가운데 핑을 투영한 결과다. `dr`과 `slam`은 세 핑 평균을 쓰며 `common`은 세 지도가 모두 유효한 칸의 오차다. `coverage`는 유효 격자 수 기준이고 `area_m2`는 축 간격으로 가중했다. 결과를 실측 지도에 사후 정렬하지 않는다.
+- `--central`은 중앙 ±42.5°의 340개 빔만 사용한다. 얼음 밑면과의 이격거리 18 m에서 약 30%의 이론 중복률에 대응하는 보조 조건이다. `--noisy`는 원래 전 시야에서 개별 거리마다 독립적인 표준편차 5 cm의 정규 잡음과 10% 누락을 준다. 세 핑이 모두 있어야 하므로 평균 후 약 27%가 사라진다. `sensitivity.json`은 동일 항적과 관측 부분집합을 확인하고 세 조건 공통 격자에서 오차를 비교한다.
+- `run.sh`의 선택 인자 `--flight`는 물리 주행만 기록한다. 이 경우 `reconstruct.py`가 Embree로 기하 거리를 별도 계산한다. 이 결과는 `source=embree`로 분리한다. POSIM에서 점군을 수신한 전체 임무는 `source=native`다.
+
+## 자료와 평가 경계
+
+[Anhaus 외, 2024, MOSAiC 멀티빔 흘수 v2.0](https://doi.pangaea.de/10.1594/PANGAEA.971872)과 [Anhaus 외, 2023, 1월 위치 기록](https://doi.pangaea.de/10.1594/PANGAEA.952706) 및 [5월 위치 기록](https://doi.pangaea.de/10.1594/PANGAEA.952745)을 사용한다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)에 따라 두 날짜를 추출해 좌표를 변환하고 메시와 평가 격자를 구성했다.
+
+원자료의 불규칙한 X·Y 좌표와 결측을 보존한다. 흘수 0~18 m 이외의 값과 결측은 장면을 연속으로 만들 때만 최근접 값으로 연장한다. SLAM은 원본 격자나 참위치를 받지 않으며 연장한 영역의 모의 관측도 볼 수 있다. 따라서 그 영역이 정합에 영향을 줄 수 있다. 채점에서는 세 핑 모두 원자료로 지지되는 삼각형을 맞힌 경우만 쓰고, 평균한 유효 빔이 두 개 이상 들어온 격자만 센다. 관측이 빈 곳은 채우지 않는다. 기준 자료가 장면 생성에도 쓰이므로 이 실험은 주어진 형상을 다시 측정하는 능력을 평가한다. 현장 정확도의 독립 검증에는 별도 관측이 필요하다.
