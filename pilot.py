@@ -12,25 +12,29 @@ from sonar import native, pose
 WIDTH_TARGET = 62.52
 
 
-def next_depth(y, depth, width):
-    if y == 46 or width is None:
+def next_depth(y, depth, width, center_first=False):
+    if y == (-46 if center_first else 46) or width is None:
         return depth
     change = (WIDTH_TARGET-width) / (2*np.tan(np.deg2rad(60)))
     return float(np.clip(depth + np.clip(change, -1., 1.), 20., 22.))
 
 
-def next_line(policy, y, width, sigma, matched):
-    if y == 46:
+def next_line(policy, y, width, sigma, matched, center_first=False):
+    if y == (-46 if center_first else 46):
         return 99.
+    if center_first and y == 46:
+        return -23.
     # Reserve 30% overlap and two estimated standard deviations of lateral
     # uncertainty. The first pass and unregistered lines use the baseline.
     step = 23.
     if policy == "adaptive" and matched and width is not None:
         step = np.clip(.70*width - 2*sigma, 18., 40.)
+    if center_first and y < 0:
+        return max(-46., y - float(step))
     return min(46., y + float(step))
 
 
-def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False):
+def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False, center_first=False):
     """Consume estimates only. Ignore newer frames without matching navigation."""
     if nav.shape[1] != 9 or policy not in ("fixed", "adaptive", "depth"):
         raise ValueError("Expected a pilot policy and navigation estimates only")
@@ -53,9 +57,9 @@ def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False):
     action = dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=int(3*n),
                   width_p10_m=width, sigma_m=float(sigma), matches=matches,
                   shift_m=(corrected[-1]-xy[-1]).tolist(),
-                  next_y_m=next_line(policy, y, width, sigma, matches))
+                  next_y_m=next_line(policy, y, width, sigma, matches, center_first))
     if policy == "depth" or adjust_depth:
-        action.update(depth_m=depth, next_depth_m=next_depth(y, depth, width))
+        action.update(depth_m=depth, next_depth_m=next_depth(y, depth, width, center_first))
     return action
 
 
@@ -64,7 +68,8 @@ if __name__ == "__main__":
     policy = Path("policy.txt").read_text().strip()
     y, z = np.loadtxt("waypoints.txt")[-1, 1:3]
     decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")),
-                      depth=float(-z-.19), adjust_depth=Path("adjust-depth").exists())
+                      depth=float(-z-.19), adjust_depth=Path("adjust-depth").exists(),
+                      center_first=Path("center-first").exists())
     decision["processing_s"] = time.monotonic()-start
     with open("decisions.jsonl", "a") as log:
         print(json.dumps(decision, allow_nan=False), file=log)

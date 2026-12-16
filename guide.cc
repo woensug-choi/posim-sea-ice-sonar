@@ -103,9 +103,17 @@ class Guide : public sim::System, public sim::ISystemConfigure,
         !std::isfinite(depth) || depth < 20 || depth > 22 ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(next))
       return false;
-    if (next == 99) return wp.position.Y() == 46;
-    if (next <= -46 || next > 46 || next <= wp.position.Y() || wp.line >= 6)
+    const bool center = std::filesystem::exists("center-first");
+    const double row = wp.position.Y();
+    if (next == 99) return row == (center ? -46 : 46);
+    if (next < -46 || next > 46 || wp.line >= 6) return false;
+    if (center && row == 46) {
+      if (next != -23) return false;
+    } else if (center && row < 0) {
+      if (next >= row) return false;
+    } else if (next <= row || next == -46) {
       return false;
+    }
 
     correction = Vec{x, y, 0};
     double edge = wp.position.X(), z = -depth - .19;

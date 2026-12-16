@@ -106,6 +106,17 @@ class Survey(unittest.TestCase):
                                                          [60, -46, -20.19, 0]])
                     np.testing.assert_array_equal(heavy.call_args.args[1], plan[0])
 
+    def test_center_first_plan(self):
+        from pilot import next_depth, next_line
+
+        for policy in ("fixed", "adaptive"):
+            for y, target in zip([0, 23, 46, -23, -46], [23, 46, -23, -46, 99]):
+                self.assertEqual(next_line(policy, y, None, 0, False, True), target)
+        self.assertEqual(next_line("adaptive", -23, 20, 0, True, True), -41)
+        self.assertEqual(next_line("adaptive", -41, 20, 0, True, True), -46)
+        self.assertEqual(next_depth(46, 20, 40, True), 21)
+        self.assertEqual(next_depth(-46, 20, 40, True), 20)
+
     def test_integrated_pair(self):
         import xml.etree.ElementTree as ET
         from unittest.mock import patch
@@ -127,9 +138,18 @@ class Survey(unittest.TestCase):
             x = np.arange(2)
             with patch("scene.heavy", return_value=ET.Element("model")), \
                     patch("scene.grid", return_value=(x, x, np.zeros((2, 2)))), patch("scene.mesh"):
+                center = root / "center"
+                with self.assertRaisesRegex(ValueError, "requires --adjust-depth"):
+                    scene(None, DATES[1], center, None, center_first=True)
+                scene(None, DATES[1], center, None, center_first=True, **options)
+                self.assertEqual((center / "center-first").read_bytes(), b"")
+                self.assertEqual((center / "from-hole.txt").read_text(), "20200505\n")
+                np.testing.assert_array_equal(np.loadtxt(center / "waypoints.txt"),
+                                              [[0, 0, -20.19, -1], [60, 0, -20.19, 0]])
                 for folder in (fixed, adaptive):
                     scene(None, DATES[1], folder, None, **(options | dict(pilot=folder.name)))
                     self.assertTrue((folder / "adjust-depth").is_file())
+                    self.assertFalse((folder / "center-first").exists())
             check_starts(fixed, adaptive)
             for name in ("compensate", "adjust-depth", "current.txt", "world.sdf", "from-hole.txt"):
                 path = adaptive / name

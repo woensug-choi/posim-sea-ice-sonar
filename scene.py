@@ -115,7 +115,10 @@ def mesh(link, folder, x, y, draft):
 
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
-          current=None, compensate_current=False, from_hole=False, adjust_depth=False):
+          current=None, compensate_current=False, from_hole=False, adjust_depth=False,
+          center_first=False):
+    if center_first and not adjust_depth:
+        raise ValueError("--center-first requires --adjust-depth")
     if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "adaptive")
                          or check or flight or not from_hole or current is None or not compensate_current):
         raise ValueError("--adjust-depth requires 20200505 fixed/adaptive --from-hole --current --compensate-current")
@@ -141,7 +144,11 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         (folder / "policy.txt").write_text(pilot + "\n")
         path = np.array([[-60, -46, -20.19, -1], [60, -46, -20.19, 0]])
     if from_hole:
-        path = np.vstack(([0, 0, -20.19, -1], path))
+        if center_first:
+            (folder / "center-first").touch()
+            path = np.array([[0, 0, -20.19, -1], [60, 0, -20.19, 0]])
+        else:
+            path = np.vstack(([0, 0, -20.19, -1], path))
         (folder / "from-hole.txt").write_text(date + "\n")
     np.savetxt(folder / "waypoints.txt", path, fmt="%.6f %.6f %.6f %d")
     root = ET.fromstring("""<sdf version="1.10"><world name="ice">
@@ -190,6 +197,7 @@ if __name__ == "__main__":
     parser.add_argument("--ray-skips", type=int, default=1, choices=(0, 1))
     parser.add_argument("--from-hole", action="store_true")
     parser.add_argument("--adjust-depth", action="store_true")
+    parser.add_argument("--center-first", action="store_true")
     parser.add_argument("--current", type=Path)
     parser.add_argument("--compensate-current", action="store_true")
     mode = parser.add_mutually_exclusive_group()
