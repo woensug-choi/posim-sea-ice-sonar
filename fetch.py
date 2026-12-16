@@ -23,20 +23,35 @@ FILES = {
 }
 
 
+def _fetch(path, url, expected):
+    cached = path.exists()
+    if cached:
+        raw = path.read_bytes()
+    else:
+        with urlopen(url, timeout=90) as response:
+            raw = response.read()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(f"SHA-256 mismatch for {path.name}")
+    if not cached:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+    return path
+
+
+def paper_figure(directory) -> Path:
+    # Anhaus et al. (2025), Figure 5, DOI 10.1038/s41597-025-05223-1 (CC BY 4.0).
+    return _fetch(
+        directory / "paper_fig5.png",
+        "https://media.springernature.com/full/springer-static/image/"
+        "art%3A10.1038%2Fs41597-025-05223-1/MediaObjects/41597_2025_5223_Fig5_HTML.png",
+        "5f87144c9c15a8915bc4c637feab0d467aec2cc9b92c4ecfc9a5f96222e1fbc2",
+    )
+
+
 def export(directory):
-    directory.mkdir(parents=True, exist_ok=True)
     for date, (filename, expected) in FILES.items():
-        path = directory / filename
-        if path.exists():
-            raw = path.read_bytes()
-        else:
-            url = f"https://download.pangaea.de/dataset/971872/files/{filename}"
-            with urlopen(url, timeout=90) as response:
-                raw = response.read()
-        if hashlib.sha256(raw).hexdigest() != expected:
-            raise ValueError(f"SHA-256 mismatch for {filename}")
-        if not path.exists():
-            path.write_bytes(raw)
+        url = f"https://download.pangaea.de/dataset/971872/files/{filename}"
+        path = _fetch(directory / filename, url, expected)
 
         # Relative X and Y in metres. The published spacing varies by axis and date.
         x_raw, y_raw, values = np.loadtxt(path, skiprows=1).T
@@ -53,4 +68,6 @@ def export(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    export(parser.parse_args().directory)
+    directory = parser.parse_args().directory
+    export(directory)
+    paper_figure(directory)
