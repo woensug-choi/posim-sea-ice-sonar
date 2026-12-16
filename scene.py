@@ -26,7 +26,7 @@ def waypoints(date, check=False):
     return np.array(rows)
 
 
-def heavy(sdf, start, speed, ray_skips=0):
+def heavy(sdf, start, speed, ray_skips=1):
     model = ET.parse(sdf).getroot().find("model")
     model.find("pose").text = " ".join(map(str, start[:3])) + " 0 0 0"
     # Direct thrust commands replace the competing SITL bridge. Remove unused
@@ -113,7 +113,7 @@ def mesh(link, folder, x, y, draft):
                 <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
 
 
-def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=0):
+def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1):
     folder.mkdir(exist_ok=False, parents=True)
     path = waypoints(date, check)
     if pilot:
@@ -165,7 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
     # POSIM 1.2.0 normalizes zero to stride one in MultibeamSonarSensor.
-    parser.add_argument("--ray-skips", type=int, default=0, choices=(0, 1))
+    parser.add_argument("--ray-skips", type=int, default=1, choices=(0, 1))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
