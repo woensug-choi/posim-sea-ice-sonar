@@ -119,6 +119,11 @@ def evaluate(data, folder, field, area):
 
 
 def compare(data, folder, pair=("fixed", "adaptive")):
+    return compare_runs(data, {name: folder / name for name in pair})
+
+
+def compare_runs(data, runs):
+    first, second = runs
     field = dict(np.load(data / (DATE + ".npz")))
     ref = field["draft"]
     mask = ((abs(field["x"]) <= 60) & (abs(field["y"][:, None]) <= 60)
@@ -126,10 +131,10 @@ def compare(data, folder, pair=("fixed", "adaptive")):
     area = np.outer(np.gradient(field["y"]), np.gradient(field["x"])) * mask
     summary = dict(budget_s=BUDGET, eligible_m2=float(area.sum()))
     grids = {}
-    for policy in pair:
-        summary[policy], grids[policy] = evaluate(data, folder / policy, field, area)
-    for label in grids["fixed"].keys() & grids[pair[1]].keys():
-        common = mask & np.isfinite(grids["fixed"][label]) & np.isfinite(grids[pair[1]][label])
+    for policy, path in runs.items():
+        summary[policy], grids[policy] = evaluate(data, path, field, area)
+    for label in grids[first].keys() & grids[second].keys():
+        common = mask & np.isfinite(grids[first][label]) & np.isfinite(grids[second][label])
         for policy in grids:
             summary[policy][label]["common"] = errors((grids[policy][label]-ref)[common])
     return summary
