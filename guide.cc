@@ -41,6 +41,7 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   std::vector<gz::transport::Node::Publisher> motors;
   std::vector<Waypoint> path;
   size_t target = 1;
+  bool explore = false;
   std::ofstream log, observations;
   Vec correction{0, 0, 0};
   std::mt19937 rng{20200505};
@@ -86,10 +87,40 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     observations.flush();
     std::error_code ec;
     std::filesystem::remove("response.txt", ec);
-    if (ec || !observations || !log || std::system("timeout -k 5 90 python3 -m pilot") != 0)
+    const char *command = explore ? "timeout -k 5 90 python3 -m edge_policy"
+                                  : "timeout -k 5 90 python3 -m pilot";
+    if (ec || !observations || !log || std::system(command) != 0)
       return false;
 
     std::ifstream response("response.txt");
+    if (explore) {
+      std::string action;
+      char extra;
+      if (!(response >> action)) return false;
+      if (action == "done") return !(response >> extra) && response.eof();
+      double shiftX, shiftY, x, y;
+      int line;
+      if (action != "move" || path.size() >= 49 ||
+          !(response >> shiftX) || !std::isspace(response.peek()) ||
+          !(response >> shiftY) || !std::isspace(response.peek()) ||
+          !(response >> x) || !std::isspace(response.peek()) ||
+          !(response >> y) || !std::isspace(response.peek()) ||
+          !(response >> line) || (response >> extra) || !response.eof() ||
+          line < -1 || line > 1 || !std::isfinite(shiftX) || !std::isfinite(shiftY) ||
+          !std::isfinite(x) || !std::isfinite(y) || std::hypot(x, y) >= 80 ||
+          std::hypot(x - wp.position.X(), y - wp.position.Y()) > 18)
+        return false;
+      for (const auto &previous : path)
+        if (previous.position.X() == x && previous.position.Y() == y) return false;
+
+      std::ofstream output("waypoints.txt", std::ios::app);
+      output << std::setprecision(17) << x << ' ' << y << " -20.19 " << line << '\n';
+      output.close();
+      if (!output) return false;
+      correction = Vec{shiftX, shiftY, 0};
+      path.push_back({Vec{x, y, -20.19}, line});
+      return true;
+    }
     std::string policy;
     if (!(std::ifstream("policy.txt") >> policy)) return false;
     const bool adjust = policy == "depth" || std::filesystem::exists("adjust-depth");
@@ -147,6 +178,9 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     }
     log << std::setprecision(12);
     if (std::filesystem::exists("policy.txt")) {
+      std::string policy;
+      std::ifstream("policy.txt") >> policy;
+      explore = policy == "explore";
       observations.open("observations.txt");
       if (!observations) {
         std::cerr << "Guide requires writable observations.txt\n";
@@ -223,7 +257,8 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
       log.flush();
       ++target;
-      if (target == path.size() && observations.is_open() && wp.line >= 0 && !updatePath(wp)) {
+      if (target == path.size() && observations.is_open() && (explore || wp.line >= 0) &&
+          !updatePath(wp)) {
         std::cerr << "Pilot failed or returned an invalid response at waypoint " << target - 1 << '\n';
         events->Emit<sim::events::Stop>();
         return;
