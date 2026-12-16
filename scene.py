@@ -26,7 +26,7 @@ def waypoints(date, check=False):
     return np.array(rows)
 
 
-def heavy(sdf, start, speed):
+def heavy(sdf, start, speed, ray_skips=0):
     model = ET.parse(sdf).getroot().find("model")
     model.find("pose").text = " ".join(map(str, start[:3])) + " 0 0 0"
     # Direct thrust commands replace the competing SITL bridge. Remove unused
@@ -61,7 +61,7 @@ def heavy(sdf, start, speed):
         scan.find("max_angle").text = str(np.deg2rad(width/2))
     mb.find("ray/range/max").text = "70"
     for name, value in dict(verticalFOV=3, sonarFreq=240000, soundSpeed=1436,
-                            bandwidth=2000, maxDistance=70, raySkips=1, writeLog="false",
+                            bandwidth=2000, maxDistance=70, raySkips=ray_skips, writeLog="false",
                             debugFlag="false", frameName="upward_sonar").items():
         mb.find("spec/" + name).text = str(value)
     plugin = ET.SubElement(model, "plugin", name="Guide", filename="libguide.so")
@@ -113,7 +113,7 @@ def mesh(link, folder, x, y, draft):
                 <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
 
 
-def scene(sdf, date, folder, data, flight=False, check=False, pilot=None):
+def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=0):
     folder.mkdir(exist_ok=False, parents=True)
     path = waypoints(date, check)
     if pilot:
@@ -136,7 +136,7 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None):
       <model name="floe"><static>true</static><link name="ice"/></model>
     </world></sdf>""")
     world = root.find("world")
-    world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72))
+    world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips))
     link = world.find("model/link")
     if date == "plate" or check or pilot:
         world.find("physics/real_time_factor").text = "2"
@@ -164,6 +164,8 @@ if __name__ == "__main__":
     parser.add_argument("date", choices=(*DATES, "plate"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
+    # POSIM 1.2.0 normalizes zero to stride one in MultibeamSonarSensor.
+    parser.add_argument("--ray-skips", type=int, default=0, choices=(0, 1))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
