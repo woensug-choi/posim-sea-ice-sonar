@@ -116,7 +116,7 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False, adjust_depth=False,
-          center_first=False):
+          center_first=False, rtf=None):
     if center_first and not adjust_depth:
         raise ValueError("--center-first requires --adjust-depth")
     if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "adaptive")
@@ -167,8 +167,8 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
     world = root.find("world")
     world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips))
     link = world.find("model/link")
-    if date == "plate" or check or pilot:
-        world.find("physics/real_time_factor").text = "2"
+    if rtf is not None or date == "plate" or check or pilot:
+        world.find("physics/real_time_factor").text = str(2 if rtf is None else rtf)
     if flight:
         # Record the physics and navigation only. The offline renderer applies
         # this same extrinsic to the simulated poses at the field ping rate.
@@ -198,6 +198,8 @@ if __name__ == "__main__":
     parser.add_argument("--from-hole", action="store_true")
     parser.add_argument("--adjust-depth", action="store_true")
     parser.add_argument("--center-first", action="store_true")
+    parser.add_argument("--rtf", type=int, choices=(0, 2, 4),
+                        help="Simulation rate target. 0 runs without throttling.")
     parser.add_argument("--current", type=Path)
     parser.add_argument("--compensate-current", action="store_true")
     mode = parser.add_mutually_exclusive_group()

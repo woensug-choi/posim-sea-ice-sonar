@@ -146,9 +146,11 @@ def compare(native_ranges, expected):
 
 
 def check(data, folder, date):
-    nav, duration = navigation(folder, date, short=True)
+    nav, finish = navigation(folder, date, short=True)
+    start = nav[0, 0] - .01
+    duration = finish - start
     t, measured = native(folder)
-    if t[-1] > duration + .1 or len(t) < 3:
+    if len(t) < 3 or t[0] < start - .1 or t[-1] > finish + .1:
         raise ValueError("Sonar and navigation clocks do not match")
     poses = pose(nav, t, True)
     if date == "plate":
@@ -165,7 +167,7 @@ def check(data, folder, date):
         expected = trace(terrain(data, date), poses)
     outer = abs(THETA) > np.pi/4
     metrics = dict(duration_s=duration, pings=len(t), capture_ratio=len(t)/(duration*RATE),
-                   max_gap_s=float(np.diff(np.r_[0, t, duration]).max()),
+                   max_gap_s=float(np.diff(np.r_[start, t, finish]).max()),
                    returned=float(np.isfinite(measured).mean()), all=compare(measured, expected),
                    inside_45deg=compare(measured[:, ~outer], expected[:, ~outer]),
                    outside_45deg=compare(measured[:, outer], expected[:, outer]))

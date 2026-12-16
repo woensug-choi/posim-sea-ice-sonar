@@ -39,6 +39,21 @@ class Survey(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native(Path(tmp))
 
+    def test_check_starts_at_first_physics_step(self):
+        from unittest.mock import patch
+        from sonar import check
+
+        nav = np.zeros((2, 15))
+        nav[:, 0] = [600.01, 600.31]
+        readings = np.ones((3, 480))
+        with patch("sonar.navigation", return_value=(nav, 600.31)), \
+                patch("sonar.native", return_value=(np.array([600.01, 600.11, 600.21]), readings)), \
+                patch("sonar.terrain"), patch("sonar.trace", return_value=readings), \
+                patch("builtins.print"):
+            report = check(None, None, DATES[1])
+        self.assertAlmostEqual(report["duration_s"], .31)
+        self.assertAlmostEqual(report["max_gap_s"], .1)
+
     def test_missing_keel(self):
         from sonar import plate_faces
         origin = np.array([[0., 0., -20.]])
@@ -141,13 +156,17 @@ class Survey(unittest.TestCase):
                 center = root / "center"
                 with self.assertRaisesRegex(ValueError, "requires --adjust-depth"):
                     scene(None, DATES[1], center, None, center_first=True)
-                scene(None, DATES[1], center, None, center_first=True, **options)
+                scene(None, DATES[1], center, None, center_first=True, rtf=0, **options)
+                world = ET.parse(center / "world.sdf")
+                self.assertEqual(world.findtext(".//real_time_factor"), "0")
+                self.assertEqual(world.findtext(".//max_step_size"), "0.01")
                 self.assertEqual((center / "center-first").read_bytes(), b"")
                 self.assertEqual((center / "from-hole.txt").read_text(), "20200505\n")
                 np.testing.assert_array_equal(np.loadtxt(center / "waypoints.txt"),
                                               [[0, 0, -20.19, -1], [60, 0, -20.19, 0]])
                 for folder in (fixed, adaptive):
                     scene(None, DATES[1], folder, None, **(options | dict(pilot=folder.name)))
+                    self.assertEqual(ET.parse(folder / "world.sdf").findtext(".//real_time_factor"), "2")
                     self.assertTrue((folder / "adjust-depth").is_file())
                     self.assertFalse((folder / "center-first").exists())
             check_starts(fixed, adaptive)
