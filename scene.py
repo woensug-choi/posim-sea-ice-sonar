@@ -10,7 +10,7 @@ MOUNT = .24  # m above base_link. Bumper datum is 5 cm below the transducer.
 DATES = ("20200107", "20200505")
 
 
-def waypoints(date):
+def waypoints(date, check=False):
     # X is the direction of travel in the simulator. Rotate the entire January
     # scene +90 degrees back to the field frame when exporting results.
     rows = []
@@ -20,6 +20,9 @@ def waypoints(date):
     if date == "plate":
         rows = [(-8, 0, -20.19, -1), (8, 0, -20.19, 0),
                 (8, 3, -20.19, -1), (-8, 3, -20.19, 1)]
+    if check:
+        rows = [(-22, -11, -20.19, -1), (22, -11, -20.19, 0),
+                (22, 12, -20.19, -1), (-22, 12, -20.19, 1)]
     return np.array(rows)
 
 
@@ -64,11 +67,16 @@ def plate(link):
           <geometry><box><size>{size}</size></box></geometry></visual>"""))
 
 
-def grid(data, date):
+def source(data, date):
     with np.load(data / (date + ".npz")) as f:
         x, y, z = f["x"], f["y"], f["draft"]
     if date == DATES[0]:
         x, y, z = y, -x[::-1], z[:, ::-1].T
+    return x, y, z
+
+
+def grid(data, date):
+    x, y, z = source(data, date)
     # Predeclared 2 m clearance and nonnegative draft. Extend only the
     # simulated surface across voids. Evaluation always uses the source mask.
     valid = (z >= 0) & (z <= 18)
@@ -97,10 +105,7 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False):
     folder.mkdir(exist_ok=False, parents=True)
-    path = waypoints(date)
-    if check:
-        path = np.array([[-22, -11, -20.19, -1], [22, -11, -20.19, 0],
-                         [22, 12, -20.19, -1], [-22, 12, -20.19, 1]])
+    path = waypoints(date, check)
     np.savetxt(folder / "waypoints.txt", path, fmt="%.6f %.6f %.6f %d")
     root = ET.fromstring("""<sdf version="1.10"><world name="ice">
       <physics name="physics" type="ignored"><max_step_size>0.01</max_step_size>

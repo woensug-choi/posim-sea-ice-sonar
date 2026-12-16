@@ -38,3 +38,31 @@ class Survey(unittest.TestCase):
             packets.tofile(Path(tmp) / "cloud.bin")
             with self.assertRaises(ValueError):
                 native(Path(tmp))
+
+    def test_missing_keel(self):
+        from sonar import plate_faces
+        origin = np.array([[0., 0., -20.]])
+        direction = FAN[None]
+        flat = 18/direction[:, :, 2]
+        near = 16/direction[:, :, 2]
+        far = np.where(direction[:, :, 1] > .5, near+1, near-1)
+        with self.assertRaisesRegex(ValueError, "port_keel"):
+            plate_faces(flat, origin, direction, near, far)
+
+    def test_run_identity(self):
+        from sonar import navigation
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            np.savetxt(folder / "waypoints.txt", waypoints("20200107"))
+            nav = np.zeros((49, 15))
+            nav[:, 0] = nav[:, 8] = np.arange(1, 50)
+            np.savetxt(folder / "nav.txt", nav)
+            (folder / "complete.txt").write_text("49")
+            (folder / "world.sdf").write_text(
+                '<sdf><world><plugin name="Guide"><speed>.55</speed></plugin>'
+                '<plugin name="custom::MultibeamSonarSystem"/></world></sdf>')
+            with self.assertRaises(ValueError):
+                navigation(folder, "20200107")
+            (folder / "cloud.bin").touch()
+            with self.assertRaises(ValueError):
+                navigation(folder, "20200505")

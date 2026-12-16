@@ -2,13 +2,14 @@
 import argparse
 import json
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 import numpy as np
 from embreex.mesh_construction import TriangleMesh
 from embreex.rtcore_scene import EmbreeScene
 from scipy.spatial.transform import Rotation
 
-from scene import DATES, MOUNT, grid
+from scene import DATES, MOUNT, grid, waypoints
 
 THETA = np.linspace(-np.pi/3, np.pi/3, 480)
 FAN = np.column_stack((np.zeros(480), np.sin(THETA), np.cos(THETA))).astype("f")
@@ -47,18 +48,58 @@ def trace(scene, poses):
     return distances
 
 
+def navigation(folder, date, short=False):
+    nav = np.loadtxt(folder / "nav.txt")
+    finish = float((folder / "complete.txt").read_text())
+    if nav.ndim != 2 or nav.shape[1] != 15 or not np.isfinite(nav).all() or not np.all(np.diff(nav[:, 0]) > 0):
+        raise ValueError("Incomplete navigation log")
+    plan = np.loadtxt(folder / "waypoints.txt")
+    expected = waypoints(date, check=short and date != "plate")
+    if plan.shape != expected.shape or not np.allclose(plan, expected, atol=1e-6, rtol=0):
+        raise ValueError("Run does not match the survey plan")
+    world = ET.parse(folder / "world.sdf")
+    speed = float(world.findtext(".//plugin[@name='Guide']/speed"))
+    rendered = world.find(".//plugin[@name='custom::MultibeamSonarSystem']") is not None
+    if speed != (.55 if date == DATES[0] else .72) or rendered != (folder / "cloud.bin").exists():
+        raise ValueError("Date or renderer does not match the run")
+    if not 0 <= finish - nav[-1, 0] <= .1 or not np.array_equal(np.unique(nav[:, 8]), np.arange(1, len(plan))):
+        raise ValueError("Missing waypoint or truncated trajectory")
+    return nav, finish
+
+
 def native(folder):
-    packets = np.fromfile(folder / "cloud.bin", dtype=PACKET)
-    t, points = packets["t"], packets["points"]
-    if not len(t) or np.any(np.diff(t) <= 0) or len(packets)*PACKET.itemsize != (folder / "cloud.bin").stat().st_size:
-        raise ValueError("Missing, partial or out-of-order sonar records")
-    ranges = np.linalg.norm(points, axis=2)
-    valid = (ranges >= .1) & (ranges <= 70)
-    if not valid.any():
+    path = folder / "cloud.bin"
+    if not path.stat().st_size or path.stat().st_size % PACKET.itemsize:
+        raise ValueError("Missing or partial sonar records")
+    packets = np.memmap(path, dtype=PACKET, mode="r")
+    t = packets["t"].copy()
+    if not np.isfinite(t).all() or np.any(np.diff(t) <= 0):
+        raise ValueError("Invalid sonar timestamps")
+    ranges = np.empty((len(t), 480), "f")
+    for start in range(0, len(t), 1024):
+        rows = slice(start, start+1024)
+        points = packets["points"][rows]
+        r = np.linalg.norm(points, axis=2)
+        valid = (r >= .1) & (r <= 70)
+        unit = points[valid] / r[valid, None]
+        np.testing.assert_allclose(unit, FAN[:, [2, 1, 0]][np.nonzero(valid)[1]], atol=3e-5)
+        ranges[rows] = np.where(valid, r, np.nan)
+    if not np.isfinite(ranges).any():
         raise ValueError("No valid sonar returns")
-    unit = points[valid] / ranges[valid, None]
-    np.testing.assert_allclose(unit, FAN[np.nonzero(valid)[1]][:, [2, 1, 0]], atol=3e-5)
-    return t, np.where(valid, ranges, np.nan)
+    return t, ranges
+
+
+def plate_faces(measured, origin, direction, near, far):
+    keel = (near < far) & (near > 0)
+    face = keel & np.isclose(-origin[:, 2, None] - near*direction[:, :, 2], 4)
+    draft = -origin[:, 2, None] - measured*direction[:, :, 2]
+    result = {}
+    for name, mask, depth in (("flat", ~keel, 2.), ("port_keel", face, 4.)):
+        samples = draft[mask & np.isfinite(draft)]
+        if len(samples) < 100 or abs(np.median(samples)-depth) > .05:
+            raise ValueError(f"Missing or incorrect {name} depth")
+        result[name] = dict(samples=len(samples), median_draft_m=float(np.median(samples)))
+    return result
 
 
 def compare(native_ranges, expected):
@@ -72,9 +113,8 @@ def compare(native_ranges, expected):
 
 
 def check(data, folder, date):
-    nav = np.loadtxt(folder / "nav.txt")
+    nav, duration = navigation(folder, date, short=True)
     t, measured = native(folder)
-    duration = float((folder / "complete.txt").read_text())
     if t[-1] > duration + .1 or len(t) < 3:
         raise ValueError("Sonar and navigation clocks do not match")
     poses = pose(nav, t, True)
@@ -96,6 +136,8 @@ def check(data, folder, date):
                    returned=float(np.isfinite(measured).mean()), all=compare(measured, expected),
                    central=compare(measured[:, ~outer], expected[:, ~outer]),
                    outer=compare(measured[:, outer], expected[:, outer]))
+    if date == "plate":
+        metrics.update(plate_faces(measured, origin, direction, near, far))
     print(json.dumps(metrics, indent=2, allow_nan=False))
     return metrics
 
