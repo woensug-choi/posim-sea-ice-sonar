@@ -38,6 +38,10 @@ def panels(n, title):
     return fig, axes
 
 
+def hole_ring(ax):
+    ax.scatter(0, 0, s=100, facecolors="none", edgecolors="#e30e25", linewidths=1.6, zorder=6)
+
+
 def track(ax, path):
     # Draw a recorded or estimated track, never the planned waypoints.
     x, y = path.T
@@ -47,7 +51,7 @@ def track(ax, path):
         ax.scatter(x[i], y[i], s=52, marker=marker, color=color, edgecolor="white", zorder=5)
 
 
-def comparison(data, results, field, estimate, survey, extended, path, progress=""):
+def comparison(data, results, field, estimate, survey, extended, path, progress="", source=None):
     """Use the paper only for display. Residuals use the published numeric grid."""
     original, bounds = panel_image(data)
     t, x, y, _, good = field_track(data)
@@ -55,7 +59,11 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
     FigureCanvasAgg(fig)
     left, middle, right = fig.subplots(1, 3, sharex=True, sharey=True)
     fig.subplots_adjust(left=.043, right=.986, bottom=.235, top=.869, wspace=.046)
-    fig.suptitle("MOSAiC   /   5 May 2020      •      BlueROV2 Heavy + upward sonar" + progress,
+    hole = (results / "from-hole.txt").exists()
+    suffix = ""
+    if hole and source in ("embree", "native"):
+        suffix = "   /   Hole start · " + ("Embree" if source == "embree" else "POSIM sonar")
+    fig.suptitle("MOSAiC   /   5 May 2020      •      BlueROV2 Heavy + upward sonar" + progress + suffix,
                  y=.983, fontsize=17, weight="bold")
     for ax, name in zip((left, middle, right), ("Fig. 5b   /   MOSAiC ROV track",
                          "SLAM reconstruction over Fig. 5b", "Draft error   /   SLAM − field")):
@@ -78,7 +86,7 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
     for include, color in [(~reliable, "#b0b4be"), (reliable, "#ffda37")]:
         left.add_collection(LineCollection(segments[adjacent & include], colors=color,
                                            linewidths=1.05, capstyle="round", zorder=4))
-    left.scatter(0, 0, s=76, facecolors="none", edgecolors="#e30e25", linewidths=1.6, zorder=5)
+    hole_ring(left)
     draft = middle.imshow(survey, extent=FIG5_EXTENT, origin="lower", vmin=0, vmax=4,
                           cmap=BLUE, alpha=.88, interpolation="nearest")
     # Retain the full footprint while distinguishing extrapolated ice.
@@ -92,6 +100,8 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
     for ax in (middle, right):
         ax.grid(alpha=.17, linewidth=.45, color="#27354a")
         track(ax, path)
+        if hole:
+            hole_ring(ax)
     for layer, x, width, label, ticks, extend in [
         (draft, .10, .454, "Sea-ice draft [m]", np.arange(0, 4.1, .5), "neither"),
         (diff, .703, .255, "Draft error [m]    •    red = deeper", [-.5, -.25, 0, .25, .5], "both"),
@@ -179,7 +189,7 @@ def plot(data, results):
     if date == "20200505":
         extent = np.load(results / "extent.npz")
         comparison(data, results, field, maps["slam"], extent["survey"],
-                   extent["extended"], maps["corrected"])
+                   extent["extended"], maps["corrected"], source=score["source"])
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from plot import BLUE, CREDIT, track
+from plot import BLUE, CREDIT, hole_ring, track
 
 
 def plot(data, folder):
@@ -50,11 +50,23 @@ def plot(data, folder):
         style = ("-", "-.")[i]
         with np.load(run / "pilot.npz") as survey:
             layer = ax.pcolormesh(x, y, survey["draft"], cmap=BLUE, vmin=0, vmax=4)
-            track(ax, survey["corrected"])
+            path = survey["corrected"]
+            track(ax, path)
+            label = f"{policy.capitalize()}   •   t90 {target}"
+            approach = report[policy].get("approach_s", 0)
+            if approach > 0:
+                hole_ring(ax)
+                segment = path[survey["t"] <= approach]
+                if len(segment) >= 3:
+                    ax.annotate("", xy=segment[2*len(segment)//3], xytext=segment[len(segment)//3],
+                                arrowprops=dict(arrowstyle="-|>", color="#812d06", lw=1.6), zorder=6)
+                coverage.axvspan(0, approach, color=color, alpha=.08)
+                fraction = report[policy]["approach_coverage"]
+                label += f"\nApproach {approach:.1f} s · {fraction:.1%} coverage"
             area = survey["fraction"] * 100
             coverage.step(np.r_[0, survey["t"], budget], np.r_[0, area, area[-1]],
                           where="post", color=color, linestyle=style,
-                          label=f"{policy.capitalize()}   •   t90 {target}")
+                          label=label)
         if depth is not None:
             t, z = np.loadtxt(run / "nav.txt", usecols=(0, 11), unpack=True)
             depth.plot(t - t[0] + .01, -z - .19, color=color, linestyle=style)
