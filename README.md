@@ -2,13 +2,15 @@
 
 [MOSAiC 논문 그림 5](https://pmc.ncbi.nlm.nih.gov/articles/PMC12141493/#Fig5)에서 **(b) 2020년 5월 5일**의 해빙을 비교 대상으로 삼는다. (a) 1월 7일은 별도의 장면으로 선택할 수 있다. [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)에서 BlueROV2 Heavy의 추진기 8개로 지그재그 경로를 따라가며 상향 멀티빔 점군을 기록한다. 같은 기록에서 추측항법과 오프라인 SLAM으로 지도를 만들고, 실측 흘수와 비교한다. 흘수는 수면에서 얼음 밑면까지의 깊이다.
 
+[한국어 연구노트](RESEARCH_NOTES.md)에 자료 선택, 제어식, 시험 판정과 결과를 기록했다. 아래는 새 작업 공간에서 실행하는 방법이다.
+
 ## 재현 범위
 
 - 현장에서는 M500 ROV와 Imagenex DT101을 썼다. 시뮬레이션은 Heavy의 부력·유체력·추진기를 쓰고, POSIM P900 외형의 지름을 유지하며 길이를 줄여 원통 부분을 중앙 하우징 안에 배치했다. `base_link` 기준 방사 중심은 +143 mm, 헤드 상단은 약 +152 mm, 레일 상단은 +137 mm다. 충돌 형상에는 노출된 헤드를 원기둥으로 근사했다. 가상 수심 기준점은 +190 mm여서 수심 20 m일 때 소나 중심은 약 20.047 m다. 실제 장비의 기계 설계나 질량을 검증한 모델은 아니다.
 - 480개 빔, 횡방향 120°, 진행방향 3°를 3개 광선으로 표본화한다. 설정은 240 kHz, 음속 1,436 m/s, 최대 거리 70 m, 9.37 Hz다. POSIM의 기하 점군에서 중앙 행을 읽고 연속 세 핑의 같은 빔 거리를 평균한다. CPU 음향 계산의 대역폭은 2 kHz로 간소화했다. 실측 빔 폭 0.75°, 후방산란, 신호 검출, CARIS 수동 편집은 모사하지 않았다.
 - 두 날짜의 공개 위치 기록으로 주된 측선 방향과 속도를 정했다. 탐사 반경 300 m, 측선 간격 23 m, 직선 측선 25개로 계획했다. 시작점에서 49개 목표점을 차례대로 따라간다. 1월은 Y축 방향 0.55 m/s, 5월은 X축 방향 0.72 m/s다. 기수 방향을 유지한 채 전진과 후진을 교대한다. 논문에 나온 조사 방식에서 정한 경로이며 현장 항적의 일대일 재생은 아니다.
-- `guide.cc`가 모의 동체 속도·자세·각속도·압력 수심으로 추력 명령을 계산한다. 속도 기준은 빙판 고정 좌표계에서 연속 추적을 가정한다. 실제 DVL의 잠금·손실과 ArduSub GUIDED 펌웨어를 시험하지 않았다. 해류, 테더 장력, 해빙 이동·변형은 제외했다.
-- `slam.py`는 이웃한 관측 영역의 흘수를 0.4 m 격자에 투영하고 약 30 m 구간의 수평 변위를 정합한다. 형상이 단조롭거나 정합이 불안정하면 제약을 거른다. 첫 위치를 고정하고 항법과 정합 제약을 결합해 XY만 보정한다. 경로 제어에는 보정 결과를 되먹이지 않는다. [적응형 탐사 계획](HANDOFF.md)은 후속 단계다.
+- `guide.cc`가 모의 동체 속도·자세·각속도·압력 수심으로 추력 명령을 계산한다. 속도 기준은 빙판 고정 좌표계에서 연속 추적을 가정한다. 실제 DVL의 잠금·손실과 ArduSub GUIDED 펌웨어를 시험하지 않았다. 해류는 유속 보상 시험에서만 켠다. 테더 장력과 해빙의 상대 이동·변형은 제외했다.
+- `slam.py`는 이웃한 관측 영역의 흘수를 0.4 m 격자에 투영하고 약 30 m 구간의 수평 변위를 구한 뒤 XYZ 점군의 점-평면 ICP로 다듬는다. 형상이 단조롭거나 정합이 불안정하면 제약을 거른다. 첫 위치를 고정하고 항법과 정합 제약을 결합해 XY만 보정한다. 전체 임무는 오프라인으로 처리한다. 중앙 120 m 정사각형의 제어 시험에서는 측선 끝마다 해당 시점까지의 SLAM 결과를 제어에 반영한다.
 
 ## 실행
 
@@ -16,6 +18,7 @@ Linux amd64 Docker와 호스트 Python 3.13을 사용한다. 새 작업 폴더�
 
 ```bash
 set -e
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python3.13 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -25,7 +28,7 @@ python field_track.py runs/data > runs/data/track.json
 image=ioeslab/posim@sha256:43e5d459a8d20677c8547d6a9d46b3e8dcf034308da206681552b65a0da29d30
 docker pull --platform linux/amd64 "$image"
 run_ice_posim() {
-  docker run --rm --network none --cpus 4 -v "$PWD:/work" -w /work "$image" bash "$@"
+  docker run --rm --network none --cpus 3 -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -v "$PWD:/work" -w /work "$image" bash "$@"
 }
 run_ice_posim run.sh build
 run_ice_posim run.sh plate runs/plate
@@ -34,6 +37,7 @@ day=20200505
 run_ice_posim run.sh "$day" "runs/check/$day" --check --data runs/data
 python sonar.py runs/data "runs/check/$day" "$day"
 python reconstruct.py runs/data "runs/check/$day" "$day" --check
+python timing.py "runs/check/$day"
 run_ice_posim capture.sh runs/check/20200505 runs/view 28.13
 ```
 
@@ -50,6 +54,9 @@ python reconstruct.py runs/data "$out" "$day" --central
 python reconstruct.py runs/data "$out" "$day" --noisy
 python sensitivity.py runs/data "$out" "$day"
 python plot.py runs/data "$out"
+python track_plot.py runs/data "$out"
+python widths.py runs/data "$out" > "$out/widths.json"
+python timing.py "$out"
 ```
 
 - `fig5.png`는 같은 날짜의 실측 격자와 소나 복원 지도다. `fig5_tracks.png`의 주황색 선은 시뮬레이터가 기록한 기체의 실제 주행 궤적이다. 원 그림처럼 X −330~350 m, Y −320~320 m, 흘수 0~4 m로 표시한다. 4 m를 넘는 값도 오차 계산에는 원래 값으로 쓴다. `comparison.png`는 아래 세 패널의 5월 비교 그림이다. `profiles.png`는 수평 오차와 폭 2 m인 흘수 단면을 보여준다. 회색은 실측 유효 격자 안의 관측 부족, 흰색은 평가 범위 밖이다.
@@ -57,10 +64,65 @@ python plot.py runs/data "$out"
 - `--central`은 중앙 ±42.5°의 340개 빔만 사용한다. 얼음 밑면과의 이격거리 18 m에서 약 30%의 이론 중복률에 대응하는 보조 조건이다. `--noisy`는 원래 전 시야에서 개별 거리마다 독립적인 표준편차 5 cm의 정규 잡음과 10% 누락을 준다. 세 핑이 모두 있어야 하므로 평균 후 약 27%가 사라진다. `sensitivity.json`은 동일 항적과 관측 부분집합을 확인하고 세 조건 공통 격자에서 오차를 비교한다.
 - `run.sh`의 선택 인자 `--flight`는 물리 주행만 기록한다. 이 경우 `reconstruct.py`가 Embree로 기하 거리를 별도 계산한다. 이 결과는 `source=embree`로 분리한다. POSIM에서 점군을 수신한 전체 임무는 `source=native`다.
 
+## 짧은 제어 시험과 관측 간격 점검
+
+앞의 평판·왕복 검사를 통과하면 전체 임무와 별개로 아래 시험을 할 수 있다. 각 명령은 저장소 루트에서 실행한다. 임무마다 새 출력 경로가 필요하다. 생성된 `cloud.bin`, `nav.txt`, `decisions.jsonl`과 실행 환경을 보관하면 다시 주행하지 않고 재채점할 수 있다.
+
+```bash
+day=20200505
+for stride in 0 1; do
+  out="runs/cadence/check$stride"
+  run_ice_posim run.sh "$day" "$out" --check --data runs/data --ray-skips "$stride"
+  python sonar.py runs/data "$out" "$day"
+  python timing.py "$out"
+done
+for policy in fixed adaptive; do
+  run_ice_posim run.sh "$day" "runs/pilot/$policy" --pilot "$policy" --data runs/data
+done
+python pilot_score.py runs/data runs/pilot
+python pilot_plot.py runs/data runs/pilot
+python flat_control.py runs/pilot/fixed
+python pilot_coverage.py runs/data runs/pilot > runs/pilot/coverage-exploratory.json
+
+for policy in fixed depth; do
+  run_ice_posim run.sh "$day" "runs/depth/$policy" --pilot "$policy" --data runs/data
+done
+python pilot_score.py runs/data runs/depth --pair fixed depth
+python pilot_plot.py runs/data runs/depth
+```
+
+`pilot.json`의 `target`은 실제 관측 면적 90%에 처음 도달할 때까지의 관측으로 다시 푼 지도다. `budget`은 최대 1,100초까지의 결과다. 먼저 끝나면 마지막 지도를 유지한다. `control.json`은 실제 항법을 합성 평면과 능선 위에서 재생한 대조 시험이다. `coverage-exploratory.json`의 중복은 두 개 이상의 다른 측선에서 각각 두 빔 이상 관측한 칸이다. 시간 계측은 `timing.json`에서 확인한다. POSIM 1.2.0은 설정 0과 1을 모두 1로 처리하며 기본값은 1이다.
+
+[Ocean City ADCP 자료](https://doi.pangaea.de/10.1594/PANGAEA.934792)를 받아 해빙 상대 평균 흐름을 만든다. X=동, Y=북 가정과 흘수에 따른 공간 배율은 시험 조건이다. 자세한 계산은 연구노트 첫 부분에 있다. 두 방향의 물리 응답을 먼저 검사한다.
+
+```bash
+flow=runs/current
+python current_map.py runs/data "$flow"
+for mode in off on; do
+  args=()
+  if [ "$mode" = on ]; then args+=(--compensate-current); fi
+  out="$flow/check-$mode"
+  run_ice_posim run.sh 20200505 "$out" --check --data runs/data --current "$flow/flow.txt" "${args[@]}"
+  python sonar.py runs/data "$out" 20200505
+  python timing.py "$out"
+done
+python current_score.py runs/data "$flow" --check
+for mode in off on; do
+  args=()
+  if [ "$mode" = on ]; then args+=(--compensate-current); fi
+  out="$flow/$mode/fixed"
+  run_ice_posim run.sh 20200505 "$out" --pilot fixed --data runs/data --current "$flow/flow.txt" "${args[@]}"
+  python timing.py "$out"
+done
+python current_score.py runs/data "$flow"
+```
+
+`flow.json`에 시각별 관측과 평균 조건, `current-check.json`에 짧은 왕복 시험, `current.json`에 5개 측선의 보상 유무 비교가 기록된다. 속도와 횡방향 오차는 선회부를 뺀 직선 구간에서 집계한다.
+
 ## 그림 5b 읽는 법
 
-1. 왼쪽은 [논문 그림 5](https://doi.org/10.1038/s41597-025-05223-1)에서 5월 지도 부분을 발췌했다. 가로·세로의 −300~300 m 주요 눈금 7개로 픽셀 좌표를 각각 보정했다.
-2. 가운데는 같은 원본을 배경으로, SLAM 좌표에 직접 집계한 0.5 m 격자와 경로를 겹쳤다. 실측 마스크로 잘라내거나 원본에 맞춰 변환하지 않는다. 사선은 연장 지형을 포함해 관측됐으나 실측 지형만으로는 두 표본에 못 미치는 격자다. `score.json`의 `extent`는 실측 지형에 걸린 같은 빔을 두 위치에서 투영한 뒤 X·Y 최대 폭을 각각 기록한다. 지도 전체 외곽에는 탐사 경계와 자료 누락도 영향을 준다.
+1. 왼쪽 노란색은 조사 시간대의 공개 LBL 항적이며 측위 품질이 낮은 구간은 회색이다. 바탕은 [논문 그림 5](https://doi.org/10.1038/s41597-025-05223-1)에서 5월 지도 부분을 발췌했다. 가로·세로의 −300~300 m 주요 눈금 7개로 픽셀 좌표를 각각 보정했다.
+2. 가운데는 같은 원본을 44% 불투명도로 두고 SLAM 좌표에 직접 집계한 0.5 m 격자와 경로를 겹쳤다. 실측 마스크로 잘라내거나 원본에 맞춰 변환하지 않는다. 사선은 연장 지형을 포함해 관측됐으나 실측 지형만으로는 두 표본에 못 미치는 격자다. `score.json`의 `extent`는 실측 지형에 걸린 같은 빔을 두 위치에서 투영한 뒤 X·Y 최대 폭을 각각 기록한다. 지도 전체 외곽에는 탐사 경계와 자료 누락도 영향을 준다.
 3. 오른쪽은 각 실측 격자의 복원 흘수에서 PANGAEA 수치 흘수를 빼고 같은 SLAM 경로를 그렸다. 빨간색은 더 깊은 추정, 파란색은 더 얕은 추정, 회색은 비교 불가를 뜻한다. 흘수 오차 색상은 ±0.5 m에서 포화된다. 원본 그림의 픽셀 색은 오차 계산에 쓰지 않는다.
 
 원본은 [Anhaus 외 (2025), Scientific Data](https://doi.org/10.1038/s41597-025-05223-1)의 [Figure 5](https://www.nature.com/articles/s41597-025-05223-1/figures/5)이다. 원본과 수치 자료 모두 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다. 그림은 5b 발췌, 좌표 표시, 반투명 중첩과 오차 표시를 추가했다.
