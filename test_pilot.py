@@ -29,6 +29,17 @@ class Pilot(unittest.TestCase):
         self.assertAlmostEqual(next_depth(23, 21., 62.52-np.sqrt(3)), 21.5)
         self.assertEqual(next_depth(46, 21., 50.), 21.)
 
+    def test_footprint(self):
+        from pilot_score import footprint
+        area = np.array([2., 3., 5., 0.])
+        actual = np.array([1., 1., np.nan, 1.])
+        estimate = np.array([1., np.nan, 1., np.nan])
+        self.assertEqual(footprint(actual, estimate, area),
+                         dict(missed_m2=3., extra_m2=5., iou=.2))
+        empty = np.full_like(area, np.nan)
+        self.assertEqual(footprint(empty, empty, area),
+                         dict(missed_m2=0., extra_m2=0., iou=None))
+
     def test_control_metrics(self):
         from pilot_score import control
         nav = np.zeros((4, 15))

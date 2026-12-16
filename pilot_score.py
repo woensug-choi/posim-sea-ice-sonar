@@ -104,6 +104,16 @@ def approach(nav, completed, fraction):
     return float(elapsed), float(fraction[count-1]) if count else 0.
 
 
+def footprint(reference, estimate, area):
+    """Compare supported returns on eligible cells after the survey."""
+    actual = np.isfinite(reference) & (area > 0)
+    estimated = np.isfinite(estimate) & (area > 0)
+    union = float(area[actual | estimated].sum())
+    return dict(missed_m2=float(area[actual & ~estimated].sum()),
+                extra_m2=float(area[estimated & ~actual].sum()),
+                iou=float(area[actual & estimated].sum()) / union if union else None)
+
+
 def evaluate(data, folder, field, area):
     nav, finish, decisions = route(folder)
     start = nav[0, 0]-.01
@@ -135,6 +145,8 @@ def evaluate(data, folder, field, area):
         result[label] = dict(steps=end, edges=len(edges), xy_rmse_m=rmse(corrected-actual[:end]),
                              observed=errors((grids[2]-field["draft"])[valid]),
                              area_m2=float(area[valid].sum()))
+        result[label]["footprint"] = dict(dr=footprint(grids[0], grids[1], area),
+                                          slam=footprint(grids[0], grids[2], area))
         if label == "budget":
             np.savez(folder / "pilot.npz", t=completed, fraction=fraction, actual=actual,
                      corrected=corrected, draft=grids[2], coverage=np.isfinite(grids[0]))
