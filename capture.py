@@ -1,4 +1,4 @@
-"""Render a recorded pose in the native POSIM scene, using two observer cameras."""
+"""Render a recorded pose in the native POSIM scene with observer cameras."""
 import argparse
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -60,6 +60,7 @@ def capture(folder, output, time):
           <specular>0.2 0.2 0.2 1</specular><cast_shadows>false</cast_shadows></light>"""))
     for name, dx, dy, dz, pitch, fov in [
             ("floe", .83, -.86, -.18, -.36, 1.23),
+            ("survey", 1.03, -.29, .178, -.145, 1.31),
             ("mount", .70, -.64, .49, .41, 1.04)]:
         world.append(ET.fromstring(f"""<model name="camera_{name}"><static>true</static>
           <pose>{x+dx} {y+dy} {z+dz} 0 {pitch} {np.arctan2(-dy,-dx)}</pose>
