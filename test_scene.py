@@ -58,6 +58,8 @@ class Survey(unittest.TestCase):
             nav[:, 0] = nav[:, 8] = np.arange(1, 50)
             np.savetxt(folder / "nav.txt", nav)
             (folder / "complete.txt").write_text("49")
+            (folder / "sim.log").write_text("".join(
+                f"Guide reached waypoint {i} at {i} s\n" for i in range(1, 50)))
             scene = (
                 '<sdf><world><plugin name="Guide"><speed>.55</speed></plugin>'
                 '<model><link name="sonar_link"><pose relative_to="base_link">'
@@ -68,6 +70,13 @@ class Survey(unittest.TestCase):
                 navigation(folder, "20200107")
             (folder / "cloud.bin").touch()
             self.assertEqual(navigation(folder, "20200107")[1], 49)
+            nav[-1, 0] = 21000.01
+            np.savetxt(folder / "nav.txt", nav)
+            (folder / "complete.txt").write_text("21000")  # Rounded from 21000.04.
+            self.assertEqual(navigation(folder, "20200107")[1], 21000.01)
+            (folder / "complete.txt").write_text("21000.1")
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                navigation(folder, "20200107")
             with self.assertRaises(ValueError):
                 navigation(folder, "20200505")
             for stale in [scene.replace("0.143", "0.24"), scene.replace("-1.57", "1.57")]:

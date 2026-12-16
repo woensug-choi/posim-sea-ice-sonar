@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -67,9 +68,16 @@ def navigation(folder, date, short=False):
     rendered = world.find(".//plugin[@name='custom::MultibeamSonarSystem']") is not None
     if speed != (.55 if date == DATES[0] else .72) or rendered != (folder / "cloud.bin").exists():
         raise ValueError("Date or renderer does not match the run")
-    if not 0 <= finish - nav[-1, 0] <= .1 or not np.array_equal(np.unique(nav[:, 8]), np.arange(1, len(plan))):
+    # Guide writes navigation every four 10 ms ticks, but complete.txt uses
+    # the default C++ stream precision (six significant digits).
+    possible = {float(format(nav[-1, 0] + i/100, ".6g")) for i in range(4)}
+    targets = nav[np.r_[True, np.diff(nav[:, 8]) != 0], 8]
+    arrivals = re.findall(r"Guide reached waypoint (\d+) at", (folder / "sim.log").read_text())
+    expected_ids = np.arange(1, len(plan))
+    if (finish not in possible or not np.array_equal(targets, expected_ids)
+            or not np.array_equal(np.asarray(arrivals, int), expected_ids)):
         raise ValueError("Missing waypoint or truncated trajectory")
-    return nav, finish
+    return nav, max(finish, nav[-1, 0])
 
 
 def native(folder):
@@ -139,8 +147,8 @@ def check(data, folder, date):
     metrics = dict(duration_s=duration, pings=len(t), capture_ratio=len(t)/(duration*RATE),
                    max_gap_s=float(np.diff(np.r_[0, t, duration]).max()),
                    returned=float(np.isfinite(measured).mean()), all=compare(measured, expected),
-                   central=compare(measured[:, ~outer], expected[:, ~outer]),
-                   outer=compare(measured[:, outer], expected[:, outer]))
+                   inside_45deg=compare(measured[:, ~outer], expected[:, ~outer]),
+                   outside_45deg=compare(measured[:, outer], expected[:, outer]))
     if date == "plate":
         metrics.update(plate_faces(measured, origin, direction, near, far))
     print(json.dumps(metrics, indent=2, allow_nan=False))
