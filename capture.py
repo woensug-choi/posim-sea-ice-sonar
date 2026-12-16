@@ -1,5 +1,6 @@
 """Render a recorded pose in the native POSIM scene with observer cameras."""
 import argparse
+import os
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -26,7 +27,7 @@ def shaded_mesh(path, output):
     return str((output / path.name).resolve())
 
 
-def capture(folder, output, time):
+def capture(folder, output, time, clear=False):
     ET.register_namespace("gz", "http://gazebosim.org")
     tree = ET.parse(folder / "world.sdf")
     world = tree.getroot().find("world")
@@ -45,8 +46,13 @@ def capture(folder, output, time):
     scene = world.find("scene")
     ET.SubElement(scene, "background").text = "0.025 0.14 0.21 1"
     ET.SubElement(scene, "ambient").text = "0.20 0.27 0.34 1"
-    scene.append(ET.fromstring("""<fog><type>linear</type><color>0.035 0.20 0.29 1</color>
-        <start>1</start><end>65</end></fog>"""))
+    if not clear:
+        # POSIM 1.2.0 settings 6–10 are haze, absorption, sun fading, caustics and specks.
+        world.append(ET.fromstring(f"""<plugin name="posim::Underwater"
+            filename="/opt/posim_ws/install/lib/posim_underwater.so">
+          <session_nonce>iceview_{os.getpid()}</session_nonce>
+          <initial_settings>1 0 1 1 0 0 1 0 0 0 1 10 5</initial_settings>
+        </plugin>"""))
     output.mkdir(exist_ok=False)
     (output / "floe.mtl").write_text("newmtl ice\nKa 0.12 0.29 0.38\nKd 0.5 0.8 0.95\nKs 0 0 0\n")
     for visual in world.find("model[@name='floe']").iter("visual"):
@@ -79,4 +85,5 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("time", type=float)
+    parser.add_argument("--clear", action="store_true", help="omit underwater rendering")
     capture(**vars(parser.parse_args()))
