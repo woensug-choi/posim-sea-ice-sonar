@@ -11,15 +11,16 @@ from regions import _classify
 from sonar import PACKET, pose
 
 
-def support(indices, line, valid):
-    def covered(ids):
-        counts = np.bincount(ids[ids >= 0], minlength=valid.size)
-        return (counts.reshape(valid.shape) >= 2) & valid
+def covered_cells(ids, valid):
+    counts = np.bincount(ids[ids >= 0], minlength=valid.size)
+    return (counts.reshape(valid.shape) >= 2) & valid
 
+
+def support(indices, line, valid):
     lanes = np.zeros(valid.shape, int)
     for lane in np.unique(line[line >= 0]):
-        lanes += covered(indices[line == lane])
-    return covered(indices), lanes >= 2
+        lanes += covered_cells(indices[line == lane], valid)
+    return covered_cells(indices, valid), lanes >= 2
 
 
 def tiles(x, y, draft, valid, size):
@@ -60,11 +61,21 @@ def evaluate(data, folder, x, y, valid, roi, groups):
     t = t[:n]
     line = nav[np.searchsorted(nav[:, 0]-.01, t).clip(max=len(nav)-1), 7].astype(int)
     actual, hits, _ = project(pose(nav, t, True), centers[:n], DATE)
-    indices = cells(x, y, (actual[:, None]+hits).reshape(-1, 2))
-    covered, multi = support(indices.reshape(n, -1), line, valid)
+    indices = cells(x, y, (actual[:, None]+hits).reshape(-1, 2)).reshape(n, -1)
+    covered, multi = support(indices, line, valid)
     with np.load(folder / "pilot.npz") as saved:
         np.testing.assert_array_equal(covered[roi], saved["coverage"][roi])
-    return {name: summary(windows, covered, multi) for name, windows in groups.items()}
+    report = {name: summary(windows, covered, multi) for name, windows in groups.items()}
+    if (folder / "from-hole.txt").exists():
+        entry = nav[nav[:, 7] == 0, 0][0] - nav[0, 0]
+        k = np.searchsorted(completed, entry, side="right")
+        before = covered_cells(indices[:k], valid)
+        after = covered_cells(indices[k:], valid)
+        area = np.outer(np.gradient(y), np.gradient(x))
+        report["approach"] = dict(observed_m2=float(area[before].sum()),
+                                  reobserved_m2=float(area[before & after].sum()),
+                                  lost_without_approach_m2=float(area[covered & ~after].sum()))
+    return report
 
 
 def compare(data, pilot):

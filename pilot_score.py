@@ -167,10 +167,10 @@ def evaluate(data, folder, field, area):
                              area_m2=float(area[valid].sum()))
         result[label]["footprint"] = dict(dr=footprint(grids[0], grids[1], area),
                                           slam=footprint(grids[0], grids[2], area))
-        if label == "budget":
-            np.savez(folder / "pilot.npz", t=completed, fraction=fraction, actual=actual,
-                     corrected=corrected, draft=grids[2], coverage=np.isfinite(grids[0]))
-            np.testing.assert_allclose(area[np.isfinite(grids[0])].sum()/area.sum(), fraction[-1])
+        name = "pilot.npz" if label == "budget" else "target.npz"
+        np.savez(folder / name, t=completed[:end], fraction=fraction[:end], actual=actual[:end],
+                 corrected=corrected, draft=grids[2], coverage=np.isfinite(grids[0]))
+        np.testing.assert_allclose(area[np.isfinite(grids[0])].sum()/area.sum(), fraction[end-1])
     return result, images
 
 
