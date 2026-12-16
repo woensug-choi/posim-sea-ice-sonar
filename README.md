@@ -95,7 +95,10 @@ python pilot_score.py runs/data "$pair"
 python pilot_plot.py runs/data "$pair"
 python pilot_coverage.py runs/data "$pair" > "$pair/coverage.json"
 python current_score.py runs/data "$pair" --integrated
+python final_figure.py runs/data "$pair" runs/hole-full runs/final8
 ```
+
+[8번 최종 그림](final_figure.py)은 위에서 만든 투입구 출발 전체 자료와 외곽 우선 통합 시험을 사용한다. 한글 글꼴은 나눔고딕, Apple SD Gothic Neo, Noto Sans CJK KR, 맑은 고딕 중 하나가 필요하다. `runs/final8/final.png`에는 각 경로의 첫 90% 도달 시점까지 다시 푼 `target.npz`의 지도와 항적을 그린다. 오른쪽 관측률 곡선은 각 임무가 끝날 때까지 표시한다. `final.pdf` 2쪽에는 전체 25개 측선의 그림 5b 비교를 담는다.
 
 `pilot_score.py`에서 두 장면과 유속장의 일치, 측선별 명령, 항법 입력, 핑 시각을 확인한다. `pilot.json`에 각 경로가 실제 유효 면적 90%를 처음 채운 시각과 그때까지의 공통 격자 흘수 오차를 기록한다. `coverage.json`은 임무 종료 시점의 미관측·중복 면적이다. `current_score.py --integrated`는 두 기체의 2 Hz 유속 기록과 보상 여부를 검증하고 각 경로의 직선 구간에서 횡오차와 진행속도를 측정한다. `pilot.png`에는 지도·항적·관측률·실제 수심을, `current.png`에는 유속장과 경로 추종 결과를 그린다.
 
