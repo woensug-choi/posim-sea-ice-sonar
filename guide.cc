@@ -7,6 +7,7 @@
 #include <random>
 #include <vector>
 
+#include <sdf/Element.hh>
 #include <gz/msgs/double.pb.h>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/EventManager.hh>
@@ -37,7 +38,7 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   std::normal_distribution<double> normal;
   Vec position, bias;
   double trim = -4.4;  // N, initial compensation for displaced seawater.
-  double nextLog = 0;
+  double nextLog = 0, nextProgress = 0, speed = 1;
 
   Vec noise(double sigma) {
     return Vec{normal(rng), normal(rng), normal(rng)} * sigma;
@@ -63,9 +64,10 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   }
 
  public:
-  void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &,
+  void Configure(const sim::Entity &entity, const std::shared_ptr<const sdf::Element> &config,
                  sim::EntityComponentManager &ecm, sim::EventManager &manager) override {
     events = &manager;
+    speed = std::clamp(config->Get<double>("speed", 1.).first, .01, 1.);
     base = sim::Link(sim::Model(entity).LinkByName(ecm, "base_link"));
     base.EnableVelocityChecks(ecm);
     std::ifstream input("waypoints.txt");
@@ -81,6 +83,11 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     log << std::setprecision(12);
     position = path.front().position;
     bias = noise(.0006);
+    std::cout << std::setprecision(12) << "Guide speed " << speed
+              << " seed 20200505 initial bias " << bias
+              << " m/s, a=exp(-dt/120), b=a*b+0.0006*sqrt(1-a*a)*N(0,1)"
+              << " velocity=b+body+0.005*N, angular rate sigma 0.001 rad/s,"
+              << " attitude sigma 0.03 deg, pressure sigma 0.015 m" << std::endl;
     for (int i = 1; i <= 8; ++i)
       motors.push_back(node.Advertise<gz::msgs::Double>(
           "/model/bluerov2_heavy_multibeam_sonar/joint/thruster" +
@@ -114,6 +121,12 @@ class Guide : public sim::System, public sim::ISystemConfigure,
           << target << ' ' << truth->Pos() << ' ' << truth->Rot().Euler() << '\n';
       nextLog = t + .039;
     }
+    if (t >= nextProgress) {
+      log.flush();
+      std::cout << "Guide t=" << t << " target=" << target << " estimate="
+                << position << " bias=" << bias << std::endl;
+      nextProgress += 100;
+    }
     Vec error = wp.position - position;
     if (error.Length() < .12 && velocity.Length() < .18) {
       std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
@@ -126,7 +139,7 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     }
 
     // Independent ENU limits recapture cross-track error on axis-aligned legs.
-    double u = std::clamp(error.X(), -1., 1.);
+    double u = std::clamp(error.X(), -speed, speed);
     double s = std::clamp(error.Y(), -.7, .7);
     trim = std::clamp(trim + 8 * error.Z() * dt, -30., 30.);
     Vec force(58.42 * u * std::abs(u) + 52 * (u - velocity.X()),
