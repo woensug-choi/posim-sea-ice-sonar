@@ -240,7 +240,7 @@ class Guide : public sim::System, public sim::ISystemConfigure,
         Vec water = current->sample(truth.Rot(), *v);
         estimate += (attitude.RotateVector(body - water) - estimate) * (1 - std::exp(-.5 / 3.));
         estimate.Z() = 0;
-        nextSample += .5;
+        nextSample = t + .5 - 1e-6;  // Anchor the sensor to its first valid physics tick.
       }
       Vec added{0, 0, 0};
       if (compensate) {
