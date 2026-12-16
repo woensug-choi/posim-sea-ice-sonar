@@ -167,5 +167,5 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
-    mode.add_argument("--pilot", choices=("fixed", "adaptive"))
+    mode.add_argument("--pilot", choices=("fixed", "adaptive", "depth"))
     scene(**vars(parser.parse_args()))

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pilot import next_line
+from pilot import WIDTH_TARGET, next_depth, next_line
 from reconstruct import cells, errors, maps, observe, project, rmse
 from slam import solve
 from sonar import PACKET, check_route, pose
@@ -16,14 +16,21 @@ BUDGET = 1100.
 
 def route(folder):
     policy = (folder / "policy.txt").read_text().strip()
-    if policy != folder.name or policy not in ("fixed", "adaptive"):
+    if policy != folder.name or policy not in ("fixed", "adaptive", "depth"):
         raise ValueError("Wrong policy")
     decisions = [json.loads(row) for row in (folder / "decisions.jsonl").read_text().splitlines()]
     rows = []
-    y = -46.
+    y, depth = -46., 20.
     for i, action in enumerate(decisions):
         x = 60*(-1)**i
-        rows.extend([[-x, y, -20.19, -1], [x, y, -20.19, i]])
+        z = -depth-.19
+        rows.extend([[-x, y, z, -1], [x, y, z, i]])
+        if policy == "depth":
+            following = next_depth(y, depth, action["width_p10_m"])
+            if not np.allclose([action["depth_m"], action["next_depth_m"]],
+                               [depth, following], atol=1e-6, rtol=0):
+                raise ValueError("Inconsistent depth decision")
+            depth = following
         if action["lane"] != i or action["y_m"] != y:
             raise ValueError("Inconsistent survey order")
         y = next_line(policy, y, action["width_p10_m"], action["sigma_m"], action["matches"])
@@ -54,6 +61,27 @@ def crossing(indices, times, area):
     return (int(reached[0]) if reached.size else None), fraction
 
 
+def control(nav, decisions, field):
+    """Full-route diagnostics at navigation cadence, with nominal bumper offset."""
+    widths = [a["width_p10_m"] for a in decisions if a["width_p10_m"] is not None]
+    targets = np.array([a.get("depth_m", 20.) for a in decisions])
+    depth = -nav[:, 11]-.19
+    lanes = nav[:, 7].astype(int)
+    survey = lanes >= 0
+    error = depth[survey] - targets[lanes[survey]]
+    idx = cells(field["x"], field["y"], nav[:, 9:11])
+    draft = field["draft"].ravel()[idx]
+    valid = (idx >= 0) & (draft >= 0) & (draft <= 18)
+    clearance = depth[valid] - draft[valid]
+    return dict(width_mae_m=float(np.mean(np.abs(np.subtract(widths, WIDTH_TARGET)))) if widths else None,
+                depth_rmse_m=float(np.sqrt(np.mean(error**2))),
+                vertical_travel_m=float(np.abs(np.diff(depth)).sum()),
+                min_clearance_m=float(clearance.min()) if clearance.size else None,
+                clearance_skipped=int((~valid).sum()),
+                clearance_below_2m_samples=int(np.count_nonzero(clearance < 2)),
+                depth_changed=bool(np.any(np.abs(np.diff(targets)) > 1e-6)))
+
+
 def evaluate(data, folder, field, area):
     nav, finish, decisions = route(folder)
     start = nav[0, 0]-.01
@@ -69,7 +97,7 @@ def evaluate(data, folder, field, area):
     reached, fraction = crossing(idx.reshape(n, -1), completed, area)
     result = dict(duration_s=finish-start, coverage=float(fraction[-1]),
                   t90_s=float(completed[reached]) if reached is not None else None,
-                  decisions=decisions)
+                  decisions=decisions, control=control(nav, decisions, field))
     images = {}
     for label, end in (("budget", n), ("target", None if reached is None else reached+1)):
         if end is None:
@@ -90,7 +118,7 @@ def evaluate(data, folder, field, area):
     return result, images
 
 
-def compare(data, folder):
+def compare(data, folder, pair=("fixed", "adaptive")):
     field = dict(np.load(data / (DATE + ".npz")))
     ref = field["draft"]
     mask = ((abs(field["x"]) <= 60) & (abs(field["y"][:, None]) <= 60)
@@ -98,10 +126,10 @@ def compare(data, folder):
     area = np.outer(np.gradient(field["y"]), np.gradient(field["x"])) * mask
     summary = dict(budget_s=BUDGET, eligible_m2=float(area.sum()))
     grids = {}
-    for policy in ("fixed", "adaptive"):
+    for policy in pair:
         summary[policy], grids[policy] = evaluate(data, folder / policy, field, area)
-    for label in grids["fixed"].keys() & grids["adaptive"].keys():
-        common = mask & np.isfinite(grids["fixed"][label]) & np.isfinite(grids["adaptive"][label])
+    for label in grids["fixed"].keys() & grids[pair[1]].keys():
+        common = mask & np.isfinite(grids["fixed"][label]) & np.isfinite(grids[pair[1]][label])
         for policy in grids:
             summary[policy][label]["common"] = errors((grids[policy][label]-ref)[common])
     return summary
@@ -111,7 +139,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--pair", nargs=2, default=("fixed", "adaptive"))
     args = parser.parse_args()
+    if args.pair[0] != "fixed" or args.pair[1] not in ("adaptive", "depth"):
+        parser.error("Expected --pair fixed adaptive or --pair fixed depth")
     report = json.dumps(compare(**vars(args)), indent=2, allow_nan=False)
     (args.folder / "pilot.json").write_text(report + "\n")
     print(report)

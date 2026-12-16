@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <sdf/Element.hh>
@@ -76,11 +77,16 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       return false;
 
     std::ifstream response("response.txt");
-    double x, y, next;
+    std::string policy;
+    if (!(std::ifstream("policy.txt") >> policy)) return false;
+    double x, y, next, depth = 20.;
     char extra;
     if (!(response >> x) || !std::isspace(response.peek()) ||
         !(response >> y) || !std::isspace(response.peek()) ||
-        !(response >> next) || (response >> extra) || !response.eof() ||
+        !(response >> next) ||
+        (policy == "depth" && (!std::isspace(response.peek()) || !(response >> depth))) ||
+        (response >> extra) || !response.eof() ||
+        !std::isfinite(depth) || depth < 20 || depth > 22 ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(next))
       return false;
     if (next == 99) return wp.position.Y() == 46;
@@ -88,15 +94,15 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       return false;
 
     correction = Vec{x, y, 0};
-    double edge = wp.position.X();
+    double edge = wp.position.X(), z = -depth - .19;
     int line = wp.line + 1;
     std::ofstream output("waypoints.txt", std::ios::app);
-    output << std::setprecision(17) << edge << ' ' << next << " -20.19 -1\n"
-           << -edge << ' ' << next << " -20.19 " << line << '\n';
+    output << std::setprecision(17) << edge << ' ' << next << ' ' << z << " -1\n"
+           << -edge << ' ' << next << ' ' << z << " " << line << '\n';
     output.close();
     if (!output) return false;
-    path.push_back({Vec{edge, next, -20.19}, -1});
-    path.push_back({Vec{-edge, next, -20.19}, line});
+    path.push_back({Vec{edge, next, z}, -1});
+    path.push_back({Vec{-edge, next, z}, line});
     return true;
   }
 

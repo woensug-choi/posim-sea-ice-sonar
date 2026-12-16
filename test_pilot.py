@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from pilot import decide, next_line
+from pilot import decide, next_depth, next_line
 
 
 class Pilot(unittest.TestCase):
@@ -17,6 +17,35 @@ class Pilot(unittest.TestCase):
         self.assertEqual(next_line("adaptive", 25, 50, .1, 3), 46)
         self.assertEqual(next_line("adaptive", 46, 50, .1, 3), 99)
 
+    def test_depth(self):
+        for y in (-46, -23, 0, 23, 46):
+            self.assertEqual(next_line("depth", y, 60, .1, 3),
+                             next_line("fixed", y, 60, .1, 3))
+        self.assertEqual(next_depth(-46, 20., 50.), 21.)
+        self.assertEqual(next_depth(-23, 22., 80.), 21.)
+        self.assertEqual(next_depth(-23, 21.5, 50.), 22.)
+        self.assertEqual(next_depth(0, 20.5, 80.), 20.)
+        self.assertEqual(next_depth(23, 21., None), 21.)
+        self.assertAlmostEqual(next_depth(23, 21., 62.52-np.sqrt(3)), 21.5)
+        self.assertEqual(next_depth(46, 21., 50.), 21.)
+
+    def test_control_metrics(self):
+        from pilot_score import control
+        nav = np.zeros((4, 15))
+        nav[:, 7] = [0, -1, 1, 1]
+        nav[:, 9] = [0, 1, 0, 3]
+        nav[:, 11] = [-19.69, -20.19, -21.19, -20.69]
+        field = dict(x=np.arange(2), y=np.arange(2), draft=np.array([[18, np.nan], [2, 2]]))
+        values = control(nav, [dict(width_p10_m=60.52, depth_m=20.),
+                               dict(width_p10_m=None, depth_m=21.)], field)
+        self.assertAlmostEqual(values["width_mae_m"], 2.)
+        self.assertAlmostEqual(values["depth_rmse_m"], np.sqrt(.5/3))
+        self.assertAlmostEqual(values["vertical_travel_m"], 2.)
+        self.assertAlmostEqual(values["min_clearance_m"], 1.5)
+        self.assertEqual(values["clearance_skipped"], 2)
+        self.assertEqual(values["clearance_below_2m_samples"], 1)
+        self.assertTrue(values["depth_changed"])
+
     def test_future_observations_excluded(self):
         nav = np.zeros((100, 9))
         nav[:, 0] = np.arange(100)*.04+.01
@@ -28,7 +57,13 @@ class Pilot(unittest.TestCase):
         self.assertEqual(first["next_y_m"], -23.)
         self.assertEqual(first["pings"], 39)
         self.assertEqual(json.loads(json.dumps(first, allow_nan=False)), first)
+        depth = decide("depth", -46., nav, stamps, readings)
+        self.assertEqual(depth["depth_m"], 20.)
+        self.assertEqual(depth["next_depth_m"], 21.)
+        self.assertNotIn("depth_m", first)
+        self.assertEqual(first, decide("fixed", -46., nav, stamps, readings))
         readings[39:] = 1.
+        self.assertEqual(decide("depth", -46., nav, stamps, readings), depth)
         self.assertEqual(decide("adaptive", -46., nav, stamps, readings), first)
         with self.assertRaises(ValueError):
             decide("adaptive", -46., np.zeros((100, 15)), stamps, readings)

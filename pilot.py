@@ -9,6 +9,15 @@ from reconstruct import project
 from slam import solve
 from sonar import native, pose
 
+WIDTH_TARGET = 62.52
+
+
+def next_depth(y, depth, width):
+    if y == 46 or width is None:
+        return depth
+    change = (WIDTH_TARGET-width) / (2*np.tan(np.deg2rad(60)))
+    return float(np.clip(depth + np.clip(change, -1., 1.), 20., 22.))
+
 
 def next_line(policy, y, width, sigma, matched):
     if y == 46:
@@ -21,9 +30,9 @@ def next_line(policy, y, width, sigma, matched):
     return min(46., y + float(step))
 
 
-def decide(policy, y, nav, stamps, readings):
+def decide(policy, y, nav, stamps, readings, depth=20.):
     """Consume estimates only. Ignore newer frames without matching navigation."""
-    if nav.shape[1] != 9 or policy not in ("fixed", "adaptive"):
+    if nav.shape[1] != 9 or policy not in ("fixed", "adaptive", "depth"):
         raise ValueError("Expected a pilot policy and navigation estimates only")
     n = np.searchsorted(stamps, nav[-1, 0]-.01, side="right") // 3
     if not n or nav[-1, 0] - stamps[3*n-1] > .5:
@@ -41,19 +50,25 @@ def decide(policy, y, nav, stamps, readings):
         spans = np.nanmax(latest, axis=1) - np.nanmin(latest, axis=1)
         width = float(np.percentile(spans, 10))
     matches = int(np.count_nonzero(line[edges[:, 1].astype(int)] == lane))
-    return dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=int(3*n),
-                width_p10_m=width, sigma_m=float(sigma), matches=matches,
-                shift_m=(corrected[-1]-xy[-1]).tolist(),
-                next_y_m=next_line(policy, y, width, sigma, matches))
+    action = dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=int(3*n),
+                  width_p10_m=width, sigma_m=float(sigma), matches=matches,
+                  shift_m=(corrected[-1]-xy[-1]).tolist(),
+                  next_y_m=next_line(policy, y, width, sigma, matches))
+    if policy == "depth":
+        action.update(depth_m=depth, next_depth_m=next_depth(y, depth, width))
+    return action
 
 
 if __name__ == "__main__":
     start = time.monotonic()
     policy = Path("policy.txt").read_text().strip()
-    y = float(np.loadtxt("waypoints.txt")[-1, 1])
-    decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")))
+    y, z = np.loadtxt("waypoints.txt")[-1, 1:3]
+    decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")), depth=float(-z-.19))
     decision["processing_s"] = time.monotonic()-start
     with open("decisions.jsonl", "a") as log:
         print(json.dumps(decision, allow_nan=False), file=log)
     with open("response.txt", "w") as output:
-        print(*decision["shift_m"], decision["next_y_m"], file=output)
+        response = [*decision["shift_m"], decision["next_y_m"]]
+        if policy == "depth":
+            response.append(decision["next_depth_m"])
+        print(*response, file=output)
