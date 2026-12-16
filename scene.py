@@ -9,6 +9,7 @@ import numpy as np
 ET.register_namespace("gz", "http://gazebosim.org")
 MOUNT = .143  # Radiating center above base_link, clear of the 136.8 mm rails.
 DATES = ("20200107", "20200505")
+EDGE_BOUNDS = {"near": (-17, 13, -8, 27), "far": (-21, 21, -27, 8)}
 
 
 def waypoints(date, check=False):
@@ -116,7 +117,11 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False, adjust_depth=False,
-          center_first=False, rtf=None):
+          center_first=False, rtf=None, edge_probe=None):
+    if edge_probe is not None and (edge_probe not in EDGE_BOUNDS or date != DATES[1]
+            or current is None or not compensate_current or pilot is not None
+            or check or flight or from_hole or center_first or adjust_depth):
+        raise ValueError("--edge-probe requires 20200505 --current --compensate-current alone")
     if center_first and not adjust_depth:
         raise ValueError("--center-first requires --adjust-depth")
     if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "adaptive")
@@ -127,9 +132,9 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         raise ValueError("--from-hole requires 20200505 full survey or fixed/adaptive pilot without current")
     if compensate_current and current is None:
         raise ValueError("--compensate-current requires --current")
-    if current is not None and not adjust_depth and (date != "20200505" or flight or
+    if current is not None and not adjust_depth and not edge_probe and (date != "20200505" or flight or
                                 not (pilot == "fixed" or (check and pilot is None))):
-        raise ValueError("--current requires 20200505 and --check or --pilot fixed")
+        raise ValueError("--current requires 20200505 and --check, --pilot fixed or compensated --edge-probe")
     folder.mkdir(exist_ok=False, parents=True)
     if adjust_depth:
         (folder / "adjust-depth").touch()
@@ -138,7 +143,10 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         if compensate_current:
             (folder / "compensate").touch()
     path = waypoints(date, check)
-    if pilot:
+    if edge_probe:
+        (folder / "policy.txt").write_text("explore\n")
+        path = np.array([[0, 0, -20.19, -1], [4, 0, -20.19, 0]])
+    elif pilot:
         if date != DATES[1]:
             raise ValueError("The pilot is defined in the 5 May frame")
         (folder / "policy.txt").write_text(pilot + "\n")
@@ -167,7 +175,7 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
     world = root.find("world")
     world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips))
     link = world.find("model/link")
-    if rtf is not None or date == "plate" or check or pilot:
+    if rtf is not None or date == "plate" or check or pilot or edge_probe:
         world.find("physics/real_time_factor").text = str(2 if rtf is None else rtf)
     if flight:
         # Record the physics and navigation only. The offline renderer applies
@@ -179,10 +187,14 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         plate(link)
     else:
         x, y, z = grid(data, date)
-        if check or pilot:
+        if check or pilot or edge_probe:
             # The pilot covers [-60,60] on each axis with a full range of padding.
-            rows, cols = (abs(y) < 131, abs(x) < 131) if pilot else (abs(y) < 90, abs(x) < 50)
+            rows, cols = (abs(y) < 131, abs(x) < 131) if not check else (abs(y) < 90, abs(x) < 50)
             x, y, z = x[cols], y[rows], z[np.ix_(rows, cols)]
+        if edge_probe:
+            xmin, xmax, ymin, ymax = EDGE_BOUNDS[edge_probe]
+            inside = np.outer((y >= ymin) & (y <= ymax), (x >= xmin) & (x <= xmax))
+            z = np.where(inside, np.maximum(z, 1.), 0.)
         mesh(link, folder, x, y, z)
     ET.ElementTree(root).write(folder / "world.sdf")
 
@@ -206,4 +218,5 @@ if __name__ == "__main__":
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
     mode.add_argument("--pilot", choices=("fixed", "adaptive", "depth"))
+    mode.add_argument("--edge-probe", choices=EDGE_BOUNDS)
     scene(**vars(parser.parse_args()))
