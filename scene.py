@@ -1,0 +1,149 @@
+"""Build an upward-looking POSIM Heavy and a floe-fixed survey in Gazebo."""
+import argparse
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+ET.register_namespace("gz", "http://gazebosim.org")
+MOUNT = .24  # m above base_link. Bumper datum is 5 cm below the transducer.
+DATES = ("20200107", "20200505")
+
+
+def waypoints(date):
+    # X is the direction of travel in the simulator. Rotate the entire January
+    # scene +90 degrees back to the field frame when exporting results.
+    rows = []
+    for i, y in enumerate(np.arange(-276, 277, 23)):
+        x = np.sqrt(300**2 - y**2) * (-1)**i
+        rows.extend([(-x, y, -20.19, -1), (x, y, -20.19, i)])
+    if date == "plate":
+        rows = [(-8, 0, -20.19, -1), (8, 0, -20.19, 0),
+                (8, 3, -20.19, -1), (-8, 3, -20.19, 1)]
+    return np.array(rows)
+
+
+def heavy(sdf, start, speed):
+    model = ET.parse(sdf).getroot().find("model")
+    model.find("pose").text = " ".join(map(str, start[:3])) + " 0 0 0"
+    # Direct thrust commands replace the competing SITL bridge. Remove unused
+    # payloads and publishers to keep the experiment independent of GPS and RGB.
+    for name in ("ArduPilotPlugin", "posim::Gnss", "gz::sim::systems::OdometryPublisher",
+                 "gz::sim::systems::JointStatePublisher", "gz::sim::systems::Imu"):
+        model.remove(model.find(f"plugin[@name='{name}']"))
+    for item in ("gnss", "camera", "camera_mount"):
+        for tag in ("link", "joint"):
+            model.remove(model.find(f"{tag}[@name='{item}_{tag}']"))
+    base = model.find("link[@name='base_link']")
+    base.remove(base.find("sensor"))
+    link = model.find("link[@name='sonar_link']")
+    link.find("pose").text = f"0 0 {MOUNT} 0 {-np.pi/2} 0"
+    sensor = link.find("sensor")
+    sensor.find("update_rate").text = "9.37"
+    mb = sensor.find("{http://gazebosim.org}multibeam_sonar")
+    for axis, width, count, n in [("horizontal", 120, "beams", 480), ("vertical", 3, "rays", 3)]:
+        scan = mb.find("ray/scan/" + axis)
+        scan.find(count).text = str(n)
+        scan.find("min_angle").text = str(-np.deg2rad(width/2))
+        scan.find("max_angle").text = str(np.deg2rad(width/2))
+    mb.find("ray/range/max").text = "70"
+    for name, value in dict(verticalFOV=3, sonarFreq=240000, soundSpeed=1436,
+                            bandwidth=2000, maxDistance=70, raySkips=1, writeLog="false",
+                            debugFlag="false", frameName="upward_sonar").items():
+        mb.find("spec/" + name).text = str(value)
+    plugin = ET.SubElement(model, "plugin", name="Guide", filename="libguide.so")
+    ET.SubElement(plugin, "speed").text = str(speed)
+    return model
+
+
+def plate(link):
+    # Draft 2 m with a 2 m deeper rectangle on port, clear of the center ray.
+    for name, pose, size in [("flat", "0 0 -1.5", "100 100 1"),
+                             ("keel", "0 6 -3", "6 4 2")]:
+        link.append(ET.fromstring(f"""<visual name="{name}"><pose>{pose} 0 0 0</pose>
+          <geometry><box><size>{size}</size></box></geometry></visual>"""))
+
+
+def grid(data, date):
+    with np.load(data / (date + ".npz")) as f:
+        x, y, z = f["x"], f["y"], f["draft"]
+    if date == DATES[0]:
+        x, y, z = y, -x[::-1], z[:, ::-1].T
+    # Predeclared 2 m clearance and nonnegative draft. Extend only the
+    # simulated surface across voids. Evaluation always uses the source mask.
+    valid = (z >= 0) & (z <= 18)
+    from scipy.ndimage import distance_transform_edt
+    nearest = distance_transform_edt(~valid, return_distances=False, return_indices=True)
+    return x, y, z[tuple(nearest)]
+
+
+def mesh(link, folder, x, y, draft):
+    # Downward normals. Tile the mesh so the renderer can cull distant triangles.
+    for j in range(0, len(y)-1, 100):
+        for i in range(0, len(x)-1, 100):
+            xx, yy = np.meshgrid(x[i:i+101], y[j:j+101])
+            zz = -draft[j:j+101, i:i+101]
+            name = f"ice_{i}_{j}"
+            coords = np.stack([xx, yy, zz], axis=2)
+            n = xx.shape[1]
+            k = np.arange(xx.size).reshape(xx.shape)[:-1, :-1].ravel()+1
+            with (folder / (name + ".obj")).open("w") as f:
+                np.savetxt(f, coords.reshape(-1, 3), "v %.3f %.3f %.3f")
+                np.savetxt(f, np.column_stack([k, k+n, k+1, k+n, k+n+1, k+1]),
+                           "f %d %d %d\nf %d %d %d")
+            link.append(ET.fromstring(f"""<visual name="{name}">
+                <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
+
+
+def scene(sdf, date, folder, data, flight=False, check=False):
+    folder.mkdir(exist_ok=False, parents=True)
+    path = waypoints(date)
+    if check:
+        path = np.array([[-22, -11, -20.19, -1], [22, -11, -20.19, 0],
+                         [22, 12, -20.19, -1], [-22, 12, -20.19, 1]])
+    np.savetxt(folder / "waypoints.txt", path, fmt="%.6f %.6f %.6f %d")
+    root = ET.fromstring("""<sdf version="1.10"><world name="ice">
+      <physics name="physics" type="ignored"><max_step_size>0.01</max_step_size>
+        <real_time_factor>0</real_time_factor></physics>
+      <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+      <plugin filename="gz-sim-buoyancy-system" name="gz::sim::systems::Buoyancy">
+        <uniform_fluid_density>1025</uniform_fluid_density></plugin>
+      <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+        <render_engine>ogre2</render_engine></plugin>
+      <plugin filename="multibeam_sonar_system" name="custom::MultibeamSonarSystem"/>
+      <plugin filename="libguide.so" name="Cloud"/>
+      <scene><shadows>false</shadows></scene>
+      <model name="floe"><static>true</static><link name="ice"/></model>
+    </world></sdf>""")
+    world = root.find("world")
+    world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72))
+    link = world.find("model/link")
+    if date == "plate" or check:
+        world.find("physics/real_time_factor").text = "2"
+    if flight:
+        # Record the physics and navigation only. The offline renderer applies
+        # this same extrinsic to the simulated poses at the field ping rate.
+        for name in ("Cloud", "custom::MultibeamSonarSystem", "gz::sim::systems::Sensors"):
+            world.remove(world.find(f"plugin[@name='{name}']"))
+        world.remove(world.find("model[@name='floe']"))
+    elif date == "plate":
+        plate(link)
+    else:
+        x, y, z = grid(data, date)
+        if check:
+            rows, cols = abs(y) < 90, abs(x) < 50
+            x, y, z = x[cols], y[rows], z[np.ix_(rows, cols)]
+        mesh(link, folder, x, y, z)
+    ET.ElementTree(root).write(folder / "world.sdf")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sdf", type=Path)
+    parser.add_argument("date", choices=(*DATES, "plate"))
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--data", type=Path, default=Path("data"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
+    mode.add_argument("--check", action="store_true", help="two short native validation lanes")
+    scene(**vars(parser.parse_args()))
