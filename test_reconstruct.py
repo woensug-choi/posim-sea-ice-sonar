@@ -1,7 +1,7 @@
 import unittest
 
 import numpy as np
-from reconstruct import cells, field_frame, maps, score
+from reconstruct import cells, field_frame, footprints, maps, score
 
 
 class Mapping(unittest.TestCase):
@@ -35,6 +35,17 @@ class Mapping(unittest.TestCase):
         self.assertEqual(result["dr"]["common"]["rmse_m"], .5)
         self.assertEqual(result["dr"]["within_25cm"], 0)
         self.assertEqual(result["slam"]["common"]["n"], 3)
+
+    def test_overlap_excludes_turns_and_counts_physical_area(self):
+        x = np.arange(4)
+        y = np.arange(2)
+        area = np.array([[1., 2., 1., 1.], [0., 0., 0., 0.]])
+        beams = np.zeros((3, 4, 2))
+        beams[:, :, 0] = [[0, 0, 1, 1], [3, 3, 0, 0], [1, 1, 2, 2]]
+        result = footprints(x, y, area, np.zeros((3, 2)), beams,
+                            np.array([0, -1, 1]), np.arange(3))
+        self.assertEqual(result["adjacent_overlap"], [2/3])
+        self.assertEqual(result["area_fraction_by_lane_end"], [[0, .6], [2, 1]])
 
     def test_triangle_next_to_hole(self):
         from reconstruct import measured_surface

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from scene import DATES, source
+from scene import DATES, MOUNT, source
 from slam import solve
 from sonar import RATE, native, navigation, pose, rays, terrain, trace
 
@@ -108,6 +108,30 @@ def maps(field, positions, offsets, draft, real_offsets, real_draft):
     return means.reshape((3, *ref.shape)), mask
 
 
+def footprints(x, y, area, actual, offsets, line, elapsed):
+    """Measure adjacent survey strips separately. Include turns in total coverage."""
+    weights = area.ravel()
+    count = np.zeros(weights.size, int)
+    previous = None
+    overlap, progress = [], []
+    edges = np.r_[0, np.flatnonzero(np.diff(line)) + 1, len(line)]
+    for start, stop in zip(edges, edges[1:]):
+        hits = actual[start:stop, None] + offsets[start:stop]
+        idx = cells(x, y, hits.reshape(-1, 2))
+        local = np.bincount(idx[idx >= 0], minlength=count.size)
+        count += local
+        if line[start] < 0:
+            continue
+        strip = local >= 2
+        if previous is not None:
+            total = weights[previous].sum() + weights[strip].sum()
+            if total:
+                overlap.append(float(2*weights[previous & strip].sum()/total))
+        previous = strip
+        progress.append([float(elapsed[stop-1]), float(weights[count >= 2].sum()/weights.sum())])
+    return dict(adjacent_overlap=overlap, area_fraction_by_lane_end=progress)
+
+
 def errors(delta):
     return dict(n=len(delta), bias_m=float(delta.mean()), mae_m=float(abs(delta).mean()),
                 rmse_m=float(np.sqrt(np.mean(delta**2))), p95_m=float(np.percentile(abs(delta), 95)))
@@ -160,6 +184,8 @@ def reconstruct(data, folder, date, noisy, check=False):
     summary = score(field["draft"], mask, images, positions, edges)
     area = np.outer(np.gradient(field["y"]), np.gradient(field["x"]))
     summary["eligible_m2"] = float(area[mask].sum())
+    summary.update(footprints(field["x"], field["y"], area*mask, actual, real_offsets,
+                              line, t-nav[0, 0]+.01))
     for key, image in zip(("truth", "dr", "slam"), images):
         summary[key]["area_m2"] = float(area[np.isfinite(image)].sum())
     summary.update(date=date, noisy=noisy, duration_s=duration-nav[0, 0]+.01,
@@ -170,6 +196,8 @@ def reconstruct(data, folder, date, noisy, check=False):
                    route_m=float(np.linalg.norm(np.diff(actual, axis=0), axis=1).sum()),
                    z_rmse_m=float(np.sqrt(np.mean((sensor[:, 2]-truth[:, 2])**2))),
                    bumper_depth_m=float(-.19-truth[:, 2].mean()),
+                   sonar_depth_m=float(np.mean(-truth[:, 2] -
+                                       MOUNT*np.cos(truth[:, 3])*np.cos(truth[:, 4]))),
                    end_error_m=float(np.linalg.norm(actual[-1]-xy[-1])))
     suffix = "_noisy" if noisy else ""
     np.savez(folder / f"map{suffix}.npz", t=t, xy=xy, actual=actual, corrected=corrected,
