@@ -76,3 +76,55 @@ class Pilot(unittest.TestCase):
         self.assertEqual(reached, 2)
         np.testing.assert_allclose(fraction, [.2, .2, .9])
         self.assertIsNone(crossing(idx[:2], times[:2], np.ones(4))[0])
+
+    def test_launch_route(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from pilot_score import compare, route
+
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "fixed"
+            folder.mkdir()
+            (folder / "policy.txt").write_text("fixed")
+            (folder / "from-hole.txt").write_text("20200505\n")
+            with self.assertRaisesRegex(ValueError, "Mixed"):
+                compare(Path(tmp), Path(tmp))
+            for offset in (1, 0):
+                if not offset:
+                    (folder / "from-hole.txt").unlink()
+                nav = np.zeros((9+offset, 15))
+                nav[:, 0] = np.arange(1, 10+offset)+.01
+                nav[:, 8] = np.arange(1, 10+offset)
+                nav[:, 7] = -1
+                nav[offset::2, 7] = np.arange(5)
+                nav[0, 9:12] = [0, 0, -20.19] if offset else [-60, -46, -20.19]
+                np.savetxt(folder / "observations.txt", nav[:, :9])
+                actions = [dict(lane=i, y_m=y, next_y_m=y+23 if i < 4 else 99,
+                                width_p10_m=None, sigma_m=.1, matches=0,
+                                last_ping_s=2*i+.9+offset)
+                           for i, y in enumerate(range(-46, 47, 23))]
+                with patch("pilot_score.check_route", return_value=(nav, 12)) as check:
+                    for delta in (0, -.6, .2):
+                        actions[0]["last_ping_s"] = .9+offset+delta
+                        (folder / "decisions.jsonl").write_text("\n".join(map(json.dumps, actions)))
+                        if delta:
+                            with self.assertRaisesRegex(ValueError, "stale or future"):
+                                route(folder)
+                        else:
+                            route(folder)
+                            plan = check.call_args.args[2]
+                            self.assertEqual(len(plan), 10+offset)
+                            np.testing.assert_array_equal(plan[0, :3], nav[0, 9:12])
+                    nav[0, 9] += 1
+                    with self.assertRaisesRegex(ValueError, "spawn"):
+                        route(folder)
+
+    def test_approach(self):
+        from pilot_score import approach
+        nav = np.zeros((2, 15))
+        nav[:, 0] = [1.01, 3.01]
+        nav[0, 7] = -1
+        self.assertEqual(approach(nav, [1., 2., 2.1], [.1, .2, .3]), (2., .2))
+        nav[0, 7] = 0
+        self.assertEqual(approach(nav, [1.], [.1]), (0., 0.))

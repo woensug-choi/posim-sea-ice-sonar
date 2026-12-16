@@ -83,3 +83,25 @@ class Survey(unittest.TestCase):
                 (folder / "world.sdf").write_text(stale)
                 with self.assertRaisesRegex(ValueError, "sonar mount"):
                     navigation(folder, "20200107")
+
+    def test_hole_start(self):
+        import xml.etree.ElementTree as ET
+        from unittest.mock import patch
+        from scene import scene
+        with tempfile.TemporaryDirectory() as tmp:
+            for policy, current in [(None, None), ("depth", None), ("fixed", "current")]:
+                with self.assertRaisesRegex(ValueError, "from-hole"):
+                    scene(None, DATES[1], Path(tmp)/"invalid", None,
+                          pilot=policy, from_hole=True, current=current)
+            x = np.arange(2)
+            with patch("scene.heavy", return_value=ET.Element("model")) as heavy, \
+                    patch("scene.grid", return_value=(x, x, np.zeros((2, 2)))), patch("scene.mesh"):
+                for policy in ("fixed", "adaptive"):
+                    folder = Path(tmp) / policy
+                    scene(None, DATES[1], folder, None, pilot=policy, from_hole=True)
+                    self.assertEqual((folder / "from-hole.txt").read_text(), "20200505\n")
+                    plan = np.loadtxt(folder / "waypoints.txt")
+                    np.testing.assert_array_equal(plan, [[0, 0, -20.19, -1],
+                                                         [-60, -46, -20.19, -1],
+                                                         [60, -46, -20.19, 0]])
+                    np.testing.assert_array_equal(heavy.call_args.args[1], plan[0])

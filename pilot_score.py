@@ -14,12 +14,23 @@ DATE = "20200505"
 BUDGET = 1100.
 
 
+def from_hole(folder):
+    marker = folder / "from-hole.txt"
+    if not marker.exists():
+        return False
+    if (marker.read_text().strip() != DATE or folder.name not in ("fixed", "adaptive")
+            or (folder / "current.txt").exists()):
+        raise ValueError("Invalid hole launch")
+    return True
+
+
 def route(folder):
     policy = (folder / "policy.txt").read_text().strip()
     if policy != folder.name or policy not in ("fixed", "adaptive", "depth"):
         raise ValueError("Wrong policy")
     decisions = [json.loads(row) for row in (folder / "decisions.jsonl").read_text().splitlines()]
-    rows = []
+    rows = [[0, 0, -20.19, -1]] if from_hole(folder) else []
+    offset = len(rows)
     y, depth = -46., 20.
     for i, action in enumerate(decisions):
         x = 60*(-1)**i
@@ -36,12 +47,16 @@ def route(folder):
         y = next_line(policy, y, action["width_p10_m"], action["sigma_m"], action["matches"])
         if y != action["next_y_m"]:
             raise ValueError("Inconsistent decision")
-    if y != 99 or len(rows) > 14:
+    if y != 99 or len(rows) > 14+offset:
         raise ValueError("Missing termination")
     nav, finish = check_route(folder, DATE, np.array(rows))
+    if not np.allclose(nav[0, 9:12], rows[0][:3], atol=.01, rtol=0):
+        raise ValueError("Unexpected pilot spawn")
+    if not np.array_equal(nav[:, 7], np.array(rows)[nav[:, 8].astype(int), 3]):
+        raise ValueError("Inconsistent navigation lane")
     np.testing.assert_array_equal(nav[:, :9], np.loadtxt(folder / "observations.txt"))
     for i, action in enumerate(decisions):
-        end = nav[nav[:, 8] == 2*i+1][-1, 0]-.01
+        end = nav[nav[:, 8] == 2*i+1+offset][-1, 0]-.01
         if not 0 <= end-action["last_ping_s"] < .5:
             raise ValueError("Decision contains stale or future information")
     return nav, finish, decisions
@@ -82,6 +97,13 @@ def control(nav, decisions, field):
                 depth_changed=bool(np.any(np.abs(np.diff(targets)) > 1e-6)))
 
 
+def approach(nav, completed, fraction):
+    times = nav[:, 0]-.01
+    elapsed = times[nav[:, 7] == 0][0]-times[0]
+    count = np.searchsorted(completed, elapsed, side="right")
+    return float(elapsed), float(fraction[count-1]) if count else 0.
+
+
 def evaluate(data, folder, field, area):
     nav, finish, decisions = route(folder)
     start = nav[0, 0]-.01
@@ -95,7 +117,9 @@ def evaluate(data, folder, field, area):
     actual, hits, depths = project(pose(nav, t, True), centers[:n], DATE)
     idx = cells(field["x"], field["y"], (actual[:, None]+hits).reshape(-1, 2))
     reached, fraction = crossing(idx.reshape(n, -1), completed, area)
-    result = dict(duration_s=finish-start, coverage=float(fraction[-1]),
+    approach_s, approach_coverage = approach(nav, completed, fraction)
+    result = dict(approach_s=approach_s, approach_coverage=approach_coverage,
+                  duration_s=finish-start, coverage=float(fraction[-1]),
                   t90_s=float(completed[reached]) if reached is not None else None,
                   decisions=decisions, control=control(nav, decisions, field))
     images = {}
@@ -124,6 +148,8 @@ def compare(data, folder, pair=("fixed", "adaptive")):
 
 def compare_runs(data, runs):
     first, second = runs
+    if from_hole(runs[first]) != from_hole(runs[second]):
+        raise ValueError("Mixed pilot starts")
     field = dict(np.load(data / (DATE + ".npz")))
     ref = field["draft"]
     mask = ((abs(field["x"]) <= 60) & (abs(field["y"][:, None]) <= 60)
