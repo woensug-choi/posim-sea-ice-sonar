@@ -6,8 +6,6 @@ import re
 import xml.etree.ElementTree as ET
 
 import numpy as np
-from embreex.mesh_construction import TriangleMesh
-from embreex.rtcore_scene import EmbreeScene
 from scipy.spatial.transform import Rotation
 
 from scene import DATES, MOUNT, grid, waypoints
@@ -19,6 +17,9 @@ RATE = 9.37
 
 
 def terrain(data, date):
+    from embreex.mesh_construction import TriangleMesh
+    from embreex.rtcore_scene import EmbreeScene
+
     x, y, z = grid(data, date)
     vertices = np.stack([*np.meshgrid(x, y), -z], axis=2).reshape(-1, 3).astype("f")
     n = len(x)

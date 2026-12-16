@@ -113,9 +113,14 @@ def mesh(link, folder, x, y, draft):
                 <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
 
 
-def scene(sdf, date, folder, data, flight=False, check=False):
+def scene(sdf, date, folder, data, flight=False, check=False, pilot=None):
     folder.mkdir(exist_ok=False, parents=True)
     path = waypoints(date, check)
+    if pilot:
+        if date != DATES[1]:
+            raise ValueError("The pilot is defined in the 5 May frame")
+        (folder / "policy.txt").write_text(pilot + "\n")
+        path = np.array([[-60, -46, -20.19, -1], [60, -46, -20.19, 0]])
     np.savetxt(folder / "waypoints.txt", path, fmt="%.6f %.6f %.6f %d")
     root = ET.fromstring("""<sdf version="1.10"><world name="ice">
       <physics name="physics" type="ignored"><max_step_size>0.01</max_step_size>
@@ -133,7 +138,7 @@ def scene(sdf, date, folder, data, flight=False, check=False):
     world = root.find("world")
     world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72))
     link = world.find("model/link")
-    if date == "plate" or check:
+    if date == "plate" or check or pilot:
         world.find("physics/real_time_factor").text = "2"
     if flight:
         # Record the physics and navigation only. The offline renderer applies
@@ -145,8 +150,9 @@ def scene(sdf, date, folder, data, flight=False, check=False):
         plate(link)
     else:
         x, y, z = grid(data, date)
-        if check:
-            rows, cols = abs(y) < 90, abs(x) < 50
+        if check or pilot:
+            # The pilot covers [-60,60] on each axis with a full range of padding.
+            rows, cols = (abs(y) < 131, abs(x) < 131) if pilot else (abs(y) < 90, abs(x) < 50)
             x, y, z = x[cols], y[rows], z[np.ix_(rows, cols)]
         mesh(link, folder, x, y, z)
     ET.ElementTree(root).write(folder / "world.sdf")
@@ -161,4 +167,5 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
+    mode.add_argument("--pilot", choices=("fixed", "adaptive"))
     scene(**vars(parser.parse_args()))

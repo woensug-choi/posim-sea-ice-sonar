@@ -1,0 +1,59 @@
+"""Choose the next May pilot line from the latest complete sonar triplets."""
+import json
+from pathlib import Path
+import time
+
+import numpy as np
+
+from reconstruct import project
+from slam import solve
+from sonar import native, pose
+
+
+def next_line(policy, y, width, sigma, matched):
+    if y == 46:
+        return 99.
+    # Reserve 30% overlap and two estimated standard deviations of lateral
+    # uncertainty. The first pass and unregistered lines use the baseline.
+    step = 23.
+    if policy == "adaptive" and matched and width is not None:
+        step = np.clip(.70*width - 2*sigma, 18., 40.)
+    return min(46., y + float(step))
+
+
+def decide(policy, y, nav, stamps, readings):
+    """Consume estimates only. Ignore newer frames without matching navigation."""
+    if nav.shape[1] != 9 or policy not in ("fixed", "adaptive"):
+        raise ValueError("Expected a pilot policy and navigation estimates only")
+    n = np.searchsorted(stamps, nav[-1, 0]-.01, side="right") // 3
+    if not n or nav[-1, 0] - stamps[3*n-1] > .5:
+        raise ValueError("Missing current sonar observations")
+    t = stamps[1:3*n:3]
+    ranges = readings[:3*n].reshape(n, 3, 480).mean(axis=1)
+    line = nav[np.searchsorted(nav[:, 0]-.01, t), 7].astype(int)
+    xy, offsets, draft = project(pose(nav, t, False), ranges, "20200505")
+    corrected, edges, sigma = solve(xy, line, offsets, draft, return_sigma=True)
+    lane = int(nav[-1, 7])
+    latest = offsets[line == lane, :, 1]
+    latest = latest[np.isfinite(latest).sum(axis=1) >= 2]
+    width = None
+    if len(latest) >= 10:
+        spans = np.nanmax(latest, axis=1) - np.nanmin(latest, axis=1)
+        width = float(np.percentile(spans, 10))
+    matches = int(np.count_nonzero(line[edges[:, 1].astype(int)] == lane))
+    return dict(lane=lane, y_m=y, last_ping_s=float(stamps[3*n-1]), pings=3*n,
+                width_p10_m=width, sigma_m=float(sigma), matches=matches,
+                shift_m=(corrected[-1]-xy[-1]).tolist(),
+                next_y_m=next_line(policy, y, width, sigma, matches))
+
+
+if __name__ == "__main__":
+    start = time.monotonic()
+    policy = Path("policy.txt").read_text().strip()
+    y = float(np.loadtxt("waypoints.txt")[-1, 1])
+    decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")))
+    decision["processing_s"] = time.monotonic()-start
+    with open("decisions.jsonl", "a") as log:
+        print(json.dumps(decision, allow_nan=False), file=log)
+    with open("response.txt", "w") as output:
+        print(*decision["shift_m"], decision["next_y_m"], file=output)
