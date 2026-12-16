@@ -8,9 +8,11 @@ from matplotlib import patheffects
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.image import imread
 from matplotlib.ticker import MultipleLocator
 
-from reconstruct import field_frame
+from fetch import paper_figure
+from reconstruct import FIG5_EXTENT, field_frame
 
 DATES = {"20200107": "5a  •  7 January 2020", "20200505": "5b  •  5 May 2020"}
 BLUE = LinearSegmentedColormap.from_list("draft", [
@@ -37,12 +39,64 @@ def panels(n, title):
 
 
 def track(ax, path):
-    # All logged vehicle positions, including the turns. Never draw the planned path.
+    # Draw a recorded or estimated track, never the planned waypoints.
     x, y = path.T
     line, = ax.plot(x, y, color="#e95413", linewidth=.83, zorder=4)
     line.set_path_effects([patheffects.withStroke(linewidth=1.55, foreground="#fff6dc")])
     for i, marker, color in [(0, "o", "#0b8457"), (-1, "s", "#c00045")]:
         ax.scatter(x[i], y[i], s=52, marker=marker, color=color, edgecolor="white", zorder=5)
+
+
+def comparison(data, results, field, estimate, survey, extended, path, progress=""):
+    """Use the paper only for display. Residuals use the published numeric grid."""
+    # Pixel centres of the seven major ticks on each axis in the 1646 x 760 PNG:
+    # u = 1152.417 + 1.025657 X, v = 339.364 - 1.025736 Y.
+    original = imread(paper_figure(data))[13:667, 815:1512]
+    bounds = ((814.5-1152.417)/1.025657, (1511.5-1152.417)/1.025657,
+              (339.364-666.5)/1.025736, (339.364-12.5)/1.025736)
+    fig = Figure(figsize=(18.8, 7.6))
+    FigureCanvasAgg(fig)
+    left, middle, right = fig.subplots(1, 3, sharex=True, sharey=True)
+    fig.subplots_adjust(left=.043, right=.986, bottom=.235, top=.869, wspace=.046)
+    fig.suptitle("MOSAiC   /   5 May 2020      •      BlueROV2 Heavy + upward sonar" + progress,
+                 y=.983, fontsize=17, weight="bold")
+    for ax, name in zip((left, middle, right), ("Fig. 5b   /   Published map",
+                         "SLAM reconstruction over Fig. 5b", "Draft error   /   SLAM − field")):
+        ax.set_title(name, fontsize=13, pad=9)
+        ax.set(aspect="equal", xlim=FIG5_EXTENT[:2], ylim=FIG5_EXTENT[2:])
+        ax.tick_params(which="both", direction="in", top=True, right=True, labelsize=10)
+        for axis in (ax.xaxis, ax.yaxis):
+            axis.set_major_locator(MultipleLocator(100))
+            axis.set_minor_locator(MultipleLocator(20))
+    left.set_ylabel("Y-position [m]")
+    for ax, opacity in ((left, 1.), (middle, .44)):
+        ax.imshow(original, extent=bounds, origin="upper", alpha=opacity)
+    draft = middle.imshow(survey, extent=FIG5_EXTENT, origin="lower", vmin=0, vmax=4,
+                          cmap=BLUE, alpha=.88, interpolation="nearest")
+    # Retain the full footprint while distinguishing extrapolated ice.
+    row, col = np.ogrid[:survey.shape[0], :survey.shape[1]]
+    hatch = np.where(extended, ((row+col) % 16 < 4)*.45 + .12, np.nan)
+    middle.imshow(hatch, extent=FIG5_EXTENT, origin="lower", cmap="Greys", vmin=0,
+                  vmax=1, interpolation="nearest")
+    right.set_facecolor("#e2e5e9")
+    diff = right.pcolormesh(field["x"], field["y"], estimate-field["draft"],
+                            cmap="RdBu_r", vmin=-.5, vmax=.5)
+    for ax in (middle, right):
+        ax.grid(alpha=.17, linewidth=.45, color="#27354a")
+        track(ax, path)
+    for layer, x, width, label, ticks, extend in [
+        (draft, .10, .454, "Sea-ice draft [m]", np.arange(0, 4.1, .5), "neither"),
+        (diff, .703, .255, "Draft error [m]    •    red = deeper", [-.5, -.25, 0, .25, .5], "both"),
+    ]:
+        bar = fig.colorbar(layer, cax=fig.add_axes([x, .152, width, .018]),
+                           orientation="horizontal", ticks=ticks, extend=extend)
+        bar.set_label(label, fontsize=10)
+    fig.text(.51, .046, "X-position [m]    •    Orange = estimated track    •    Hatching = extended terrain"
+             "    •    Grey on error map = no comparison", ha="center", fontsize=10)
+    fig.text(.51, .012, "Anhaus et al. (2025)   /   Fig. 5b cropped and overlaid   /   "
+             "doi.org/10.1038/s41597-025-05223-1    •    PANGAEA.971872    •    "
+             "creativecommons.org/licenses/by/4.0/", ha="center", fontsize=9, color="#46576a")
+    fig.savefig(results / ("progress.png" if progress else "comparison.png"), dpi=200)
 
 
 def draft_pair(results, date, field, values, path, label, partial=False):
@@ -113,14 +167,10 @@ def plot(data, results):
     label = "BlueROV2 Heavy   /   " + ("POSIM sonar" if score["source"] == "native" else "Ray replay")
     draft_pair(results, date, field, maps["slam"], path, label + " + SLAM")
     profiles(results, date, field, maps)
-    fig, axes = panels(2, f"Fig. {DATES[date]}   /   Draft residuals")
-    for ax, key, name in zip(axes, ["dr", "slam"], ["Dead reckoning", "Offline SLAM"]):
-        ax.set_title(name)
-        error = ax.pcolormesh(field["x"], field["y"], maps[key] - field["draft"],
-                              cmap="RdBu_r", vmin=-1, vmax=1)
-    fig.colorbar(error, ax=axes, label="Estimate − field [m]", extend="both")
-    fig.supxlabel("X-position [m]\n" + CREDIT, fontsize=10)
-    fig.savefig(results / "comparison.png", dpi=180, bbox_inches="tight")
+    if date == "20200505":
+        extent = np.load(results / "extent.npz")
+        comparison(data, results, field, maps["slam"], extent["survey"],
+                   extent["extended"], maps["corrected"])
 
 
 if __name__ == "__main__":

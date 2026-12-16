@@ -9,6 +9,8 @@ from scene import DATES, MOUNT, source
 from slam import solve
 from sonar import RATE, THETA, native, navigation, pose, rays, terrain, trace
 
+FIG5_EXTENT = (-330, 350, -320, 320)
+
 
 def field_frame(xy, date):
     if date == DATES[0]:
@@ -86,6 +88,41 @@ def cells(x, y, points):
     for axis, p in zip((x, y), points.T):
         valid &= (p >= 1.5*axis[0]-.5*axis[1]) & (p < 1.5*axis[-1]-.5*axis[-2])
     return np.where(valid, row*len(x)+col, -1)
+
+
+def survey_extent(actual, corrected, offsets, draft, real_offsets):
+    """Bin the full estimated swath independently of the destination field mask."""
+    left, right, bottom, top = FIG5_EXTENT
+    x = np.arange(left+.25, right, .5)
+    y = np.arange(bottom+.25, top, .5)
+    count, supported = np.zeros((2, len(x)*len(y)), dtype=np.uint32)
+    total = np.zeros(count.size)
+    low, high = np.full((2, 2), np.inf), np.full((2, 2), -np.inf)
+    outside = 0
+    for start in range(0, len(draft), 512):
+        rows = slice(start, start+512)
+        estimate = (corrected[rows, None]+offsets[rows]).reshape(-1, 2)
+        idx = cells(x, y, estimate)
+        inside = idx >= 0
+        outside += int(np.count_nonzero(~inside & np.isfinite(draft[rows].ravel())))
+        np.add.at(count, idx[inside], 1)
+        np.add.at(total, idx[inside], draft[rows].ravel()[inside])
+        # Flag extended terrain only after binning. Compare the spans of the
+        # same physical returns before clipping either path to the figure.
+        truth = (actual[rows, None]+real_offsets[rows]).reshape(-1, 2)
+        valid = np.isfinite(truth).all(axis=1)
+        np.add.at(supported, idx[inside & valid], 1)
+        if valid.any():
+            for j, points in enumerate((truth[valid], estimate[valid])):
+                low[j] = np.minimum(low[j], points.min(axis=0))
+                high[j] = np.maximum(high[j], points.max(axis=0))
+    shape = (len(y), len(x))
+    mean = np.divide(total, count, out=np.full_like(total, np.nan), where=count >= 2)
+    extended = (count >= 2) & (supported < 2)
+    spans = high-low
+    stats = dict(outside_plot_beams=outside, extension_cells=int(extended.sum()),
+                 true_span_m=spans[0].tolist(), estimated_span_m=spans[1].tolist())
+    return mean.reshape(shape), extended.reshape(shape), stats
 
 
 def maps(field, positions, offsets, draft, real_offsets, real_draft):
@@ -208,6 +245,10 @@ def reconstruct(data, folder, date, noisy, check=False, central=False):
                                        MOUNT*np.cos(truth[:, 3])*np.cos(truth[:, 4]))),
                    end_error_m=float(np.linalg.norm(actual[-1]-xy[-1])))
     suffix = "_central" if central else "_noisy" if noisy else ""
+    if not suffix:
+        survey, extended, summary["extent"] = survey_extent(
+            actual, corrected, offsets, draft, real_offsets)
+        np.savez(folder / "extent.npz", survey=survey, extended=extended)
     np.savez(folder / f"map{suffix}.npz", t=t, xy=xy, actual=actual, corrected=corrected,
              edges=edges, line=line, truth=images[0], dr=images[1], slam=images[2])
     report = json.dumps(summary, indent=2, allow_nan=False)

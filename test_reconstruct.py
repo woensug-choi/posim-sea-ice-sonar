@@ -54,3 +54,20 @@ class Mapping(unittest.TestCase):
         points = np.array([[.1, .7], [.6, .6], [-.1, 0]])
         np.testing.assert_array_equal(measured_surface(axis, axis, valid, points),
                                       [True, False, False])
+
+    def test_estimated_extent_is_not_clipped_to_field_support(self):
+        from reconstruct import survey_extent
+        # The last sample pair is real to the estimator, but lies over an
+        # extension. The first two pairs have different true/estimated spans.
+        actual = np.array([[0., 0.]])
+        estimated = np.array([[.5, .5]])
+        offsets = np.array([[[0., 0.], [0., 0.], [2., 2.], [2., 2.], [3., 4.], [3., 4.]]])
+        real = offsets.copy()
+        real[0, 2:4, 0] = 1
+        real[0, 4:] = np.nan
+        draft = np.array([[1., 3., 2., 4., 4., 6.]])
+        image, extended, stats = survey_extent(actual, estimated, offsets, draft, real)
+        np.testing.assert_array_equal(image[np.isfinite(image)], [2., 3., 5.])
+        np.testing.assert_array_equal(image[extended], [5.])
+        self.assertEqual(stats["true_span_m"], [1., 2.])
+        self.assertEqual(stats["estimated_span_m"], [2., 2.])
