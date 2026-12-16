@@ -1,6 +1,6 @@
 # POSIM 해빙 밑면 탐사와 형상 기반 SLAM
 
-[MOSAiC 논문 그림 5](https://pmc.ncbi.nlm.nih.gov/articles/PMC12141493/#Fig5)의 2020년 1월 7일과 5월 5일 해빙을 각각 별도 장면으로 만든다. [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)에서 BlueROV2 Heavy의 추진기 8개로 지그재그 경로를 따라가며 상향 멀티빔 점군을 기록한다. 같은 기록에서 추측항법과 오프라인 SLAM으로 지도를 만들고, 실측 흘수와 비교한다. 흘수는 수면에서 얼음 밑면까지의 깊이다.
+[MOSAiC 논문 그림 5](https://pmc.ncbi.nlm.nih.gov/articles/PMC12141493/#Fig5)에서 **(b) 2020년 5월 5일**의 해빙을 비교 대상으로 삼는다. (a) 1월 7일은 별도의 장면으로 선택할 수 있다. [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)에서 BlueROV2 Heavy의 추진기 8개로 지그재그 경로를 따라가며 상향 멀티빔 점군을 기록한다. 같은 기록에서 추측항법과 오프라인 SLAM으로 지도를 만들고, 실측 흘수와 비교한다. 흘수는 수면에서 얼음 밑면까지의 깊이다.
 
 ## 재현 범위
 
@@ -12,7 +12,7 @@
 
 ## 실행
 
-Linux amd64 Docker와 호스트 Python 3.13을 사용한다. 새 작업 폴더에서 시작한다. 각 출력 디렉터리는 한 번만 만들 수 있다. 원자료의 해시와 이미지 안의 Heavy 모델 해시를 확인한 뒤 진행한다. POSIM 개발 호스트에서는 해당 기기의 격리 실행·저장소 규칙을 먼저 적용한다.
+Linux amd64 Docker와 호스트 Python 3.13을 사용한다. 새 작업 폴더에서 시작한다. 각 출력 디렉터리는 한 번만 만들 수 있다. Docker가 만든 폴더에 호스트 사용자의 쓰기 권한이 필요하다. 원자료의 해시와 이미지 안의 Heavy 모델 해시를 확인한 뒤 진행한다. POSIM 개발 호스트에서는 해당 기기의 격리 실행·저장소 규칙을 먼저 적용한다.
 
 ```bash
 set -e
@@ -30,31 +30,29 @@ run_ice_posim() {
 run_ice_posim run.sh build
 run_ice_posim run.sh plate runs/plate
 python sonar.py runs/data runs/plate plate
-for day in 20200107 20200505; do
-  run_ice_posim run.sh "$day" "runs/check/$day" --check --data runs/data
-  python sonar.py runs/data "runs/check/$day" "$day"
-  python reconstruct.py runs/data "runs/check/$day" "$day" --check
-done
+day=20200505
+run_ice_posim run.sh "$day" "runs/check/$day" --check --data runs/data
+python sonar.py runs/data "runs/check/$day" "$day"
+python reconstruct.py runs/data "runs/check/$day" "$day" --check
 run_ice_posim capture.sh runs/check/20200505 runs/view 28.13
 ```
 
-`runs/view/mount.png`와 `floe.png`는 가장 가까운 기록 시각의 기체 자세를 고정하고 같은 지형에 조명과 카메라를 추가한 Gazebo 화면이다. 평판 검사는 흘수 2 m와 좌현 돌출부 4 m를 구별한다. 두 해빙 검사는 POSIM 거리와 동일 자세의 삼각형 첫 교차 거리를 비교한다. 유효 여부 일치율 99% 이상, 절대 거리 차이의 중앙값 5 cm 이하, 95백분위수 25 cm 이하가 통과 기준이다.
+`runs/view/mount.png`와 `floe.png`, `survey.png`는 가장 가까운 기록 시각의 기체 자세를 고정하고 같은 지형에 조명과 카메라를 추가한 Gazebo 화면이다. 평판 검사는 흘수 2 m와 좌현 돌출부 4 m를 구별한다. 해빙 검사는 POSIM 거리와 동일 자세의 삼각형 첫 교차 거리를 비교한다. 유효 여부 일치율 99% 이상, 절대 거리 차이의 중앙값 5 cm 이하, 95백분위수 25 cm 이하가 통과 기준이다.
 
-전체 임무는 날짜마다 12.88 km이며 CPU 렌더링에 수 시간이 걸릴 수 있다. 아래 명령은 완주한 한 기록을 세 번 처리한다.
+5월 전체 임무는 12.88 km이며 CPU 렌더링에 수 시간이 걸릴 수 있다. 아래 명령은 완주한 한 기록을 세 번 처리한다.
 
 ```bash
-for day in 20200107 20200505; do
-  out="runs/native/$day"
-  run_ice_posim run.sh "$day" "$out" --data runs/data
-  python reconstruct.py runs/data "$out" "$day"
-  python reconstruct.py runs/data "$out" "$day" --central
-  python reconstruct.py runs/data "$out" "$day" --noisy
-  python sensitivity.py runs/data "$out" "$day"
-done
-python plot.py runs/data runs/native
+day=20200505
+out="runs/native/$day"
+run_ice_posim run.sh "$day" "$out" --data runs/data
+python reconstruct.py runs/data "$out" "$day"
+python reconstruct.py runs/data "$out" "$day" --central
+python reconstruct.py runs/data "$out" "$day" --noisy
+python sensitivity.py runs/data "$out" "$day"
+python plot.py runs/data "$out"
 ```
 
-- `fig5.png`는 두 날짜의 복원 지도다. `comparison.png`는 기준 격자, 추측항법, SLAM, 오차와 항적을 비교한다. `profiles.png`는 수평 오차와 폭 2 m인 두 단면을 보여준다. 회색은 실측 유효 격자 안의 관측 부족, 흰색은 평가 범위 밖이다.
+- `fig5.png`는 같은 날짜의 실측 격자와 소나 복원 지도다. `fig5_tracks.png`의 주황색 선은 시뮬레이터가 기록한 기체의 실제 주행 궤적이다. 원 그림처럼 X −330~350 m, Y −320~320 m, 흘수 0~4 m로 표시한다. 4 m를 넘는 값도 오차 계산에는 원래 값으로 쓴다. `comparison.png`는 추측항법과 SLAM의 흘수 오차를 비교한다. `profiles.png`는 수평 오차와 폭 2 m인 흘수 단면을 보여준다. 회색은 실측 유효 격자 안의 관측 부족, 흰색은 평가 범위 밖이다.
 - `score.json`의 `truth`는 실제 모의 자세에서 세 핑 중 가운데 핑을 투영한 결과다. `dr`과 `slam`은 세 핑 평균을 쓰며 `common`은 세 지도가 모두 유효한 칸의 오차다. `coverage`는 유효 격자 수 기준이고 `area_m2`는 축 간격으로 가중했다. 결과를 실측 지도에 사후 정렬하지 않는다.
 - `--central`은 중앙 ±42.5°의 340개 빔만 사용한다. 얼음 밑면과의 이격거리 18 m에서 약 30%의 이론 중복률에 대응하는 보조 조건이다. `--noisy`는 원래 전 시야에서 개별 거리마다 독립적인 표준편차 5 cm의 정규 잡음과 10% 누락을 준다. 세 핑이 모두 있어야 하므로 평균 후 약 27%가 사라진다. `sensitivity.json`은 동일 항적과 관측 부분집합을 확인하고 세 조건 공통 격자에서 오차를 비교한다.
 - `run.sh`의 선택 인자 `--flight`는 물리 주행만 기록한다. 이 경우 `reconstruct.py`가 Embree로 기하 거리를 별도 계산한다. 이 결과는 `source=embree`로 분리한다. POSIM에서 점군을 수신한 전체 임무는 `source=native`다.
