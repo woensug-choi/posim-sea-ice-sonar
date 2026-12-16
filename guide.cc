@@ -41,7 +41,8 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   std::vector<gz::transport::Node::Publisher> motors;
   std::vector<Waypoint> path;
   size_t target = 1;
-  bool explore = false;
+  bool explore = false, rolling = false, confirming = false, braking = false;
+  double resumeAt = 0;
   std::ofstream log, observations;
   Vec correction{0, 0, 0};
   std::mt19937 rng{20200505};
@@ -97,6 +98,12 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       std::string action;
       char extra;
       if (!(response >> action)) return false;
+      if (rolling && action == "confirm") {
+        if (confirming || (response >> extra) || !response.eof()) return false;
+        confirming = true;
+        return true;
+      }
+      confirming = false;
       if (action == "done") return !(response >> extra) && response.eof();
       double shiftX, shiftY, x, y;
       int line;
@@ -179,8 +186,11 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     log << std::setprecision(12);
     if (std::filesystem::exists("policy.txt")) {
       std::string policy;
-      std::ifstream("policy.txt") >> policy;
+      std::ifstream config("policy.txt");
+      config >> policy;
       explore = policy == "explore";
+      int interval;
+      rolling = explore && (config >> interval) && (interval == 1 || interval == 4);
       observations.open("observations.txt");
       if (!observations) {
         std::cerr << "Guide requires writable observations.txt\n";
@@ -238,7 +248,8 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     position.Z() = truth.Pos().Z() + .015 * normal(rng);
 
     const Waypoint wp = path[target];
-    if (t >= nextLog) {
+    const bool logged = t >= nextLog;
+    if (logged) {
       log << t << ' ' << position << ' ' << angles << ' ' << wp.line << ' '
           << target << ' ' << truth.Pos() << ' ' << truth.Rot().Euler() << '\n';
       if (observations.is_open())
@@ -253,7 +264,39 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       nextProgress += 100;
     }
     Vec error = wp.position - position - correction;
-    if (error.Length() < .12 && velocity.Length() < .18) {
+    if (rolling && wp.line >= 0) {
+      // Check distance during cruise. The target is a sampling station, not a stop.
+      const int direction = wp.line == 0 ? 1 : -1;
+      if (braking) {
+        if (logged && t >= resumeAt && velocity.Length() < .04) {
+          std::ofstream("complete.txt") << t << '\n';
+          events->Emit<sim::events::Stop>();
+          return;
+        }
+      } else if (logged && (confirming ? t >= resumeAt : direction * error.X() <= 0)) {
+        log.flush();
+        if (!updatePath(wp)) {
+          std::cerr << "Rolling check failed at " << target << '\n';
+          events->Emit<sim::events::Stop>();
+          return;
+        }
+        if (confirming) {
+          std::cerr << "Confirming transition at " << t << " s\n";
+          resumeAt = t + 1.1;
+        } else {
+          std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
+          if (target + 1 == path.size()) {
+            braking = true;
+            resumeAt = t + 1.;
+          } else {
+            ++target;
+          }
+        }
+      }
+      error = path[target].position - position - correction;
+      if (braking || confirming) error.X() = 0;
+      else if (path[target].line >= 0) error.X() = direction * speed;
+    } else if (error.Length() < .12 && velocity.Length() < .18) {
       std::cerr << "Guide reached waypoint " << target << " at " << t << " s\n";
       log.flush();
       ++target;

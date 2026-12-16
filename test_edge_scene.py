@@ -50,3 +50,9 @@ class EdgeScene(unittest.TestCase):
             options.update(change)
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "--edge-probe"):
                 scene(None, folder=None, data=None, edge_probe="near", **options)
+
+    def test_rolling_checks_are_limited_to_short_floe(self):
+        for variant, distance in (("near", 3), ("wide", 1), (None, 4)):
+            with self.subTest(variant=variant, distance=distance), self.assertRaisesRegex(ValueError, "decision-m"):
+                scene(None, "20200505", None, None, current=Path("flow"),
+                      compensate_current=True, edge_probe=variant, decision_m=distance)

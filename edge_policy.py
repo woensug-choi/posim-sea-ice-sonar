@@ -9,7 +9,7 @@ from slam import solve
 from sonar import native, pose
 
 
-def crossing(x, draft):
+def crossing(x, draft, rolling=False):
     """Require a transition from ice to repeated positive surface returns."""
     middle = draft[:, 232:248]
     ice = np.sum((middle >= .65) & (middle <= 18), axis=1) >= 12
@@ -20,6 +20,11 @@ def crossing(x, draft):
         return None
     last = np.flatnonzero(ice)[-1]
     if not water[-3:].all():
+        # A positive transition at a moving checkpoint can precede the last
+        # two confirming triplets. Brake here and resample at the same target.
+        if rolling and last < len(x)-1 and np.isfinite(middle[last+1:]).all() and (
+                (abs(middle[-1]) < .65).sum() >= 12):
+            return "confirm"
         raise ValueError("Unconfirmed surface, hold")
     first = last+1+np.flatnonzero(water[last+1:])[0]
     if abs(x[first]-x[last]) > 1.:
@@ -63,7 +68,8 @@ def side_evidence(x, draft, lines):
     return water, more
 
 
-def decide(nav, stamps, ranges):
+def decide(nav, stamps, ranges, interval=None):
+    step = interval or 4
     if nav.ndim != 2 or nav.shape[1] != 9:
         raise ValueError("Only estimated navigation is accepted")
     stop = nav[-1, 0]-.01
@@ -86,12 +92,15 @@ def decide(nav, stamps, ranges):
         if not (ice[-3:, 232:248].sum(axis=1) >= 12).all():
             raise ValueError("Return lane not confirmed under ice")
         reverse = 1-int(nav[nav[:, 7] >= 0, 7][-1])
-        action.update(reason="reverse", goal=[x+(-4 if reverse else 4), y, reverse])
+        action.update(reason="reverse", goal=[x+(-step if reverse else step), y, reverse])
         return action
     mask = lanes == lanes[-1]
-    edge = crossing(corrected[mask, 0], draft[mask])
+    edge = crossing(corrected[mask, 0], draft[mask], interval is not None)
+    if edge == "confirm":
+        action.update(reason="confirm")
+        return action
     if edge is None:
-        action.update(reason="advance", goal=[x+(4 if lane == 0 else -4), y, lane])
+        action.update(reason="advance", goal=[x+(step if lane == 0 else -step), y, lane])
         return action
 
     water, more = side_evidence(corrected[:, 0], draft, lanes)
@@ -115,7 +124,12 @@ def decide(nav, stamps, ranges):
 
 
 if __name__ == "__main__":
-    decision = decide(np.loadtxt("observations.txt"), *native(Path(".")))
+    policy = Path("policy.txt").read_text().split()
+    interval = int(policy[1]) if len(policy) > 1 else None
+    decision = decide(np.loadtxt("observations.txt"), *native(Path(".")), interval)
+    if decision["reason"] == "confirm":
+        Path("response.txt").write_text("confirm\n")
+        raise SystemExit
     with open("decisions.jsonl", "a") as out:
         print(json.dumps(decision, allow_nan=False), file=out)
     with open("response.txt", "w") as out:

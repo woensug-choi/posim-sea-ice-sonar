@@ -118,7 +118,9 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False, adjust_depth=False,
-          center_first=False, rtf=None, edge_probe=None):
+          center_first=False, rtf=None, edge_probe=None, decision_m=None):
+    if decision_m is not None and (edge_probe != "near" or decision_m not in (1, 4)):
+        raise ValueError("--decision-m requires the short near probe")
     if edge_probe is not None and (edge_probe not in EDGE_BOUNDS or date != DATES[1]
             or current is None or not compensate_current or pilot is not None
             or check or flight or from_hole or center_first or adjust_depth):
@@ -145,8 +147,9 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
             (folder / "compensate").touch()
     path = waypoints(date, check)
     if edge_probe:
-        (folder / "policy.txt").write_text("explore\n")
-        path = np.array([[0, 0, -20.19, -1], [4, 0, -20.19, 0]])
+        policy = "explore" if decision_m is None else f"explore {decision_m}"
+        (folder / "policy.txt").write_text(policy + "\n")
+        path = np.array([[0, 0, -20.19, -1], [decision_m or 4, 0, -20.19, 0]])
     elif pilot:
         if date != DATES[1]:
             raise ValueError("The pilot is defined in the 5 May frame")
@@ -215,6 +218,8 @@ if __name__ == "__main__":
                         help="Simulation rate target. 0 runs without throttling.")
     parser.add_argument("--current", type=Path)
     parser.add_argument("--compensate-current", action="store_true")
+    parser.add_argument("--decision-m", type=int, choices=(1, 4),
+                        help="Check the near floe at cruising speed every 1 or 4 m.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")

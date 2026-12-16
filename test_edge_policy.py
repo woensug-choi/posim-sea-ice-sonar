@@ -21,6 +21,17 @@ class Exploration(unittest.TestCase):
         with self.assertRaises(ValueError):
             crossing(x, d)
 
+    def test_rolling_transition_waits_for_positive_returns(self):
+        x = np.arange(7)*.2
+        d = np.full((7, 480), 2.)
+        d[-2:] = 0.
+        self.assertEqual(crossing(x, d, True), "confirm")
+        d[-1] = np.nan
+        with self.assertRaises(ValueError):
+            crossing(x, d, True)
+        d[-3:] = 0.
+        self.assertAlmostEqual(crossing(x, d, True), .7)
+
     def test_side_reverses_when_ice_observations_reverse(self):
         offsets = np.zeros((4, 480, 2))
         y = np.linspace(-30, 30, 480)
@@ -39,6 +50,9 @@ class Exploration(unittest.TestCase):
         ranges = np.tile((20.19-MOUNT-2)/FAN[:, 2], (40, 1))
         first = decide(nav, stamps, ranges)
         self.assertEqual(first["reason"], "advance")
+        for step in (1, 4):
+            decision = decide(nav, stamps, ranges, step)
+            self.assertAlmostEqual(decision["goal"][0]-decision["xy_m"][0], step)
         ranges[36:] = 0.
         self.assertEqual(first, decide(nav, stamps, ranges))
         with self.assertRaisesRegex(ValueError, "estimated"):
