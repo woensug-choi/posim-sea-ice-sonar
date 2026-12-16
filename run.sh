@@ -18,7 +18,7 @@ if [ "$1" = build ]; then
 fi
 python3 scene.py "$sdf" "$@"
 cd "$2"
-timeout -k 20 "${DEADLINE:-7200}" gz sim -s -r --headless-rendering -v 3 "$PWD/world.sdf" >sim.log 2>&1
+timeout -k 20 "${DEADLINE:-39600}" gz sim -s -r --headless-rendering -v 3 "$PWD/world.sdf" >sim.log 2>&1
 test -s complete.txt
 if [[ " $* " != *" --flight "* ]]; then
     test -s cloud.bin

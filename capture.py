@@ -1,0 +1,81 @@
+"""Render a recorded pose in the native POSIM scene, using two observer cameras."""
+import argparse
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+
+def shaded_mesh(path, output):
+    # Keep the simulation triangles and supply normals for camera lighting.
+    lines = path.read_text().splitlines()
+    v = np.array([line.split()[1:] for line in lines if line.startswith("v ")], float)
+    f = np.array([line.split()[1:] for line in lines if line.startswith("f ")], int) - 1
+    normal = np.zeros_like(v)
+    a, b, c = v[f].transpose(1, 0, 2)
+    cross = np.cross(b-a, c-a)
+    for face in f.T:
+        np.add.at(normal, face, cross)
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    with (output / path.name).open("w") as stream:
+        stream.write("mtllib floe.mtl\no ice\n")
+        np.savetxt(stream, v, "v %.3f %.3f %.3f")
+        np.savetxt(stream, normal, "vn %.6f %.6f %.6f")
+        stream.write("usemtl ice\n")
+        np.savetxt(stream, np.repeat(f+1, 2, axis=1), "f %d//%d %d//%d %d//%d")
+    return str((output / path.name).resolve())
+
+
+def capture(folder, output, time):
+    ET.register_namespace("gz", "http://gazebosim.org")
+    tree = ET.parse(folder / "world.sdf")
+    world = tree.getroot().find("world")
+    rov = world.find("model[@name='bluerov2_heavy_multibeam_sonar']")
+    log = np.loadtxt(folder / "nav.txt")
+    sample = log[np.argmin(abs(log[:, 0]-time))]
+    x, y, z = sample[9:12]
+    print("Replaying pose", sample[0], sample[9:15])
+    rov.find("pose").text = " ".join(map(str, sample[9:15]))
+    ET.SubElement(rov, "static").text = "true"
+    for plugin in list(rov.findall("plugin")):
+        rov.remove(plugin)
+    for plugin in list(world.findall("plugin")):
+        if plugin.get("name") not in ("gz::sim::systems::Sensors", "gz::sim::systems::Physics"):
+            world.remove(plugin)
+    scene = world.find("scene")
+    ET.SubElement(scene, "background").text = "0.025 0.14 0.21 1"
+    ET.SubElement(scene, "ambient").text = "0.20 0.27 0.34 1"
+    scene.append(ET.fromstring("""<fog><type>linear</type><color>0.035 0.20 0.29 1</color>
+        <start>1</start><end>65</end></fog>"""))
+    output.mkdir(exist_ok=False)
+    (output / "floe.mtl").write_text("newmtl ice\nKa 0.12 0.29 0.38\nKd 0.5 0.8 0.95\nKs 0 0 0\n")
+    for visual in world.find("model[@name='floe']").iter("visual"):
+        visual.find(".//uri").text = shaded_mesh(folder / visual.findtext(".//uri"), output)
+        visual.append(ET.fromstring("""<material><ambient>0.22 0.51 0.61 1</ambient>
+            <diffuse>0.57 0.90 0.98 1</diffuse></material>"""))
+    for name, direction, color in [("ice", "0.7 -0.4 0.4", "0.52 0.68 0.81"),
+                                   ("key", "-0.4 0.6 -0.9", "1 1 1")]:
+        world.append(ET.fromstring(f"""<light type="directional" name="{name}">
+          <direction>{direction}</direction><diffuse>{color} 1</diffuse>
+          <specular>0.2 0.2 0.2 1</specular><cast_shadows>false</cast_shadows></light>"""))
+    for name, dx, dy, dz, pitch, fov in [
+            ("floe", .83, -.86, -.18, -.36, 1.23),
+            ("mount", .70, -.64, .49, .41, 1.04)]:
+        world.append(ET.fromstring(f"""<model name="camera_{name}"><static>true</static>
+          <pose>{x+dx} {y+dy} {z+dz} 0 {pitch} {np.arctan2(-dy,-dx)}</pose>
+          <link name="observer"><sensor type="camera" name="{name}">
+          <topic>/view/{name}</topic><always_on>true</always_on><update_rate>1</update_rate>
+          <camera><horizontal_fov>{fov}</horizontal_fov>
+          <image><width>1440</width><height>960</height><format>R8G8B8</format></image>
+          <clip><near>0.025</near><far>90</far></clip>
+          <save enabled="true"><path>{output.resolve()}</path></save>
+          </camera></sensor></link></model>"""))
+    tree.write(output / "view.sdf")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("time", type=float)
+    capture(**vars(parser.parse_args()))

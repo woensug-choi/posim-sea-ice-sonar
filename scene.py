@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 ET.register_namespace("gz", "http://gazebosim.org")
-MOUNT = .24  # m above base_link. Bumper datum is 5 cm below the transducer.
+MOUNT = .143  # Radiating center above base_link, clear of the 136.8 mm rails.
 DATES = ("20200107", "20200505")
 
 
@@ -41,6 +41,16 @@ def heavy(sdf, start, speed):
     base.remove(base.find("sensor"))
     link = model.find("link[@name='sonar_link']")
     link.find("pose").text = f"0 0 {MOUNT} 0 {-np.pi/2} 0"
+    # In this orientation mesh X points up. Fit the stem inside the central
+    # housing, preserving the head diameter. Only the cap displaces extra water.
+    link.find("visual/pose").text = "-0.014 0 0 0 0 0"
+    link.find("visual/geometry/mesh/scale").text = "0.475 0.6 0.6"
+    collision = link.find("collision")
+    collision.find("pose").text = f"-0.006 0 0 0 {np.pi/2} 0"
+    geometry = collision.find("geometry")
+    geometry.remove(geometry.find("mesh"))
+    geometry.append(ET.fromstring(
+        "<cylinder><radius>0.03835</radius><length>0.030</length></cylinder>"))
     sensor = link.find("sensor")
     sensor.find("update_rate").text = "9.37"
     mb = sensor.find("{http://gazebosim.org}multibeam_sonar")
