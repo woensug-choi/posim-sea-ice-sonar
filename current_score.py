@@ -1,4 +1,4 @@
-"""Compare native May fixed surveys with current compensation off and on."""
+"""Compare May current compensation or integrated spacing policies."""
 import argparse
 import json
 from pathlib import Path
@@ -50,7 +50,17 @@ def tracking(nav, plan, limit):
     x, y = nav[:, 9:11].T
     vx = np.gradient(x, nav[:, 0])
     lane = nav[:, 7].astype(int)
-    cross = y-plan[2*lane+1, 1]
+    if plan.ndim != 2 or plan.shape[1] != 4:
+        raise ValueError("Invalid waypoint columns")
+    legs = plan[plan[:, 3] >= 0]
+    labels = np.arange(len(legs))
+    if (not np.array_equal(legs[:, 3], labels)
+            or not np.all(np.isin(plan[:, 3], np.r_[-1, labels]))
+            or not np.all(np.isin(nav[:, 7], np.r_[-1, labels]))
+            or not np.array_equal(np.unique(lane[lane >= 0]), labels)
+            or not len(legs)):
+        raise ValueError("Invalid or missing survey lane labels")
+    cross = y-legs[lane, 1]
     sign = np.where(lane % 2 == 0, 1, -1)
     survey = (lane >= 0) & (abs(x) <= limit)
     speed = sign*vx
@@ -78,30 +88,41 @@ def plot(path, uv, tracks):
               xlabel="X (m)", ylabel="Y (m)", xlim=(-60, 60), ylim=(-60, 60))
     errors.set(title="Survey legs only", xlabel="Elapsed time (s)", ylabel="True Y − planned Y (m)")
     errors.axhline(0, lw=.7, color="gray")
-    for mode, color, style in (("off", "#222222", "-"), ("on", "#ff7744", "--")):
+    for mode, color, style in zip(tracks, ("#222222", "#ff7744"), ("-", "--")):
+        label = "Compensation "+mode if mode in ("off", "on") else mode.capitalize()+" spacing"
         nav, cross = tracks[mode]
         chart.plot(nav[:, 9], nav[:, 10], style, color=color, lw=2)
-        errors.plot(nav[:, 0]-nav[0, 0], cross, style, color=color, label="Compensation "+mode)
+        errors.plot(nav[:, 0]-nav[0, 0], cross, style, color=color, label=label)
     errors.legend()
     fig.supxlabel("Adapted from PANGAEA.971872 and PANGAEA.934792  •  CC BY 4.0", fontsize=10)
     fig.savefig(path, dpi=160)
 
 
-def compare(data, folder, check=False):
-    runs = {mode: folder / ("check-"+mode) if check else folder / mode / "fixed"
-            for mode in ("off", "on")}
-    for name in ("world.sdf", "current.txt", "waypoints.txt"):
-        if (runs["off"] / name).read_bytes() != (runs["on"] / name).read_bytes():
+def compare(data, folder, check=False, integrated=False):
+    if integrated:
+        runs = {policy: folder / policy for policy in ("fixed", "adaptive")}
+    else:
+        runs = {mode: folder / ("check-"+mode) if check else folder / mode / "fixed"
+                for mode in ("off", "on")}
+    first, second = runs.values()
+    for name in ("world.sdf", "current.txt"):
+        if (first / name).read_bytes() != (second / name).read_bytes():
             raise ValueError("Mismatched "+name)
-    uv = flow(runs["off"] / "current.txt")
-    plan = np.loadtxt(runs["off"] / "waypoints.txt")
-    if not check and plan.shape != (10, 4):
-        raise ValueError("Expected five survey legs")
+    if not integrated and (first / "waypoints.txt").read_bytes() != (second / "waypoints.txt").read_bytes():
+        raise ValueError("Mismatched waypoints.txt")
+    uv = flow(first / "current.txt")
     limit = 15 if check else 50
     report = dict(x_limit_m=limit)
     tracks = {}
     for mode, path in runs.items():
-        enabled = mode == "on"
+        if integrated and ((path / "policy.txt").read_text().strip() != mode
+                           or (path / "from-hole.txt").read_text().strip() != DATE
+                           or not (path / "adjust-depth").is_file()):
+            raise ValueError("Invalid integrated pilot markers")
+        plan = np.loadtxt(path / "waypoints.txt")
+        if not (check or integrated) and plan.shape != (10, 4):
+            raise ValueError("Expected five survey legs")
+        enabled = integrated or mode == "on"
         if (path / "compensate").exists() != enabled:
             raise ValueError("Wrong compensation marker")
         nav = navigation(path, DATE, short=True)[0] if check else np.loadtxt(path / "nav.txt")
@@ -113,7 +134,7 @@ def compare(data, folder, check=False):
         off = report["off"]["tracking"]
         if not off["forward"]["projected_mean_m_s"] > .72 > off["reverse"]["projected_mean_m_s"]:
             raise ValueError("Unexpected uncompensated speed response")
-    else:
+    elif not integrated:
         scores = compare_runs(data, runs)
         for mode in runs:
             report[mode].update(scores.pop(mode))
@@ -129,5 +150,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--check", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--integrated", action="store_true")
+    modes.add_argument("--check", action="store_true")
     compare(**vars(parser.parse_args()))

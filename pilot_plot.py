@@ -22,7 +22,7 @@ def plot(data, folder):
     fig.suptitle(f"BlueROV2 Heavy   /   5 May 2020   /   {budget:g} s survey budget",
                  fontsize=16, weight="bold")
     depth = None
-    if "depth" in policies:
+    if "depth" in policies or any((folder / policy / "adjust-depth").is_file() for policy in policies):
         coverage = fig.add_axes([.69, .49, .29, .35])
         depth = fig.add_axes([.69, .19, .29, .20], sharex=coverage)
         coverage.tick_params(labelbottom=False)
