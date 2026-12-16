@@ -26,6 +26,11 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(plugin.get("filename"), "/opt/posim_ws/install/lib/posim_underwater.so")
             self.assertEqual(plugin.findtext("initial_settings"), "1 0 1 1 0 0 1 0 0 0 1 10 5")
             self.assertIsNone(dry.find("plugin"))
+            backdrop = wet.find("model[@name='open_water']")
+            self.assertEqual(backdrop.findtext("static"), "true")
+            self.assertEqual(len(backdrop.findall("link/visual/geometry/box")), 3)
+            self.assertIsNone(backdrop.find(".//collision"))
+            self.assertIsNone(dry.find("model[@name='open_water']"))
             for world in (wet, dry):
                 self.assertIsNone(world.find("scene/fog"))
                 self.assertEqual(world.findtext("model/pose"), "2.0 3.0 -4.0 0.0 0.0 1.0")

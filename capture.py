@@ -53,6 +53,18 @@ def capture(folder, output, time, clear=False):
           <session_nonce>iceview_{os.getpid()}</session_nonce>
           <initial_settings>1 0 1 1 0 0 1 0 0 0 1 10 5</initial_settings>
         </plugin>"""))
+        # Open-water pixels need a distant surface for POSIM haze and specks.
+        backdrop = ET.fromstring(f"""<model name="open_water"><static>true</static>
+          <pose>{x} {y} {z} 0 0 0</pose><link name="backdrop"/></model>""")
+        for name, offset, size in [
+                ("west", "-49 0 0", "0.1 102 102"),
+                ("north", "0 49 0", "102 0.1 102"),
+                ("bottom", "0 0 -49", "102 102 0.1")]:
+            backdrop.find("link").append(ET.fromstring(f"""<visual name="{name}">
+              <pose>{offset} 0 0 0</pose><geometry><box><size>{size}</size></box></geometry>
+              <material><ambient>0 0 0 1</ambient><diffuse>0 0 0 1</diffuse>
+              <specular>0 0 0 1</specular></material></visual>"""))
+        world.append(backdrop)
     output.mkdir(exist_ok=False)
     (output / "floe.mtl").write_text("newmtl ice\nKa 0.12 0.29 0.38\nKd 0.5 0.8 0.95\nKs 0 0 0\n")
     for visual in world.find("model[@name='floe']").iter("visual"):
@@ -66,7 +78,7 @@ def capture(folder, output, time, clear=False):
           <specular>0.2 0.2 0.2 1</specular><cast_shadows>false</cast_shadows></light>"""))
     for name, dx, dy, dz, pitch, fov in [
             ("floe", .83, -.86, -.18, -.36, 1.23),
-            ("survey", 1.03, -.29, .178, -.145, 1.31),
+            ("survey", .86, -.59, .05, -.175, 1.23),
             ("mount", .70, -.64, .49, .41, 1.04)]:
         world.append(ET.fromstring(f"""<model name="camera_{name}"><static>true</static>
           <pose>{x+dx} {y+dy} {z+dz} 0 {pitch} {np.arctan2(-dy,-dx)}</pose>
