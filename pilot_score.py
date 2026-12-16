@@ -16,10 +16,20 @@ BUDGET = 1100.
 
 def from_hole(folder):
     marker = folder / "from-hole.txt"
+    adjust = folder / "adjust-depth"
+    flow = folder / "current.txt"
+    compensate = folder / "compensate"
+    if adjust.exists():
+        if (not marker.is_file() or not flow.is_file() or not flow.stat().st_size
+                or any(not flag.is_file() or flag.stat().st_size for flag in (adjust, compensate))):
+            raise ValueError("Invalid integrated pilot markers")
+    elif (flow.exists() and (marker.exists() or folder.name != "fixed")
+          or compensate.exists() and not flow.is_file()):
+        raise ValueError("Invalid pilot current mode")
     if not marker.exists():
         return False
-    if (marker.read_text().strip() != DATE or folder.name not in ("fixed", "adaptive")
-            or (folder / "current.txt").exists()):
+    if (not marker.is_file() or marker.read_text().strip() != DATE
+            or folder.name not in ("fixed", "adaptive")):
         raise ValueError("Invalid hole launch")
     return True
 
@@ -30,16 +40,20 @@ def route(folder):
         raise ValueError("Wrong policy")
     decisions = [json.loads(row) for row in (folder / "decisions.jsonl").read_text().splitlines()]
     rows = [[0, 0, -20.19, -1]] if from_hole(folder) else []
+    adjust = policy == "depth" or (folder / "adjust-depth").exists()
     offset = len(rows)
     y, depth = -46., 20.
     for i, action in enumerate(decisions):
         x = 60*(-1)**i
         z = -depth-.19
         rows.extend([[-x, y, z, -1], [x, y, z, i]])
-        if policy == "depth":
+        if ("depth_m" in action) != adjust or ("next_depth_m" in action) != adjust:
+            raise ValueError("Inconsistent depth fields")
+        if adjust:
             following = next_depth(y, depth, action["width_p10_m"])
-            if not np.allclose([action["depth_m"], action["next_depth_m"]],
-                               [depth, following], atol=1e-6, rtol=0):
+            logged = [action["depth_m"], action["next_depth_m"]]
+            if (not all(isinstance(value, (int, float)) and 20 <= value <= 22 for value in logged)
+                    or not np.allclose(logged, [depth, following], atol=1e-6, rtol=0)):
                 raise ValueError("Inconsistent depth decision")
             depth = following
         if action["lane"] != i or action["y_m"] != y:
@@ -161,6 +175,16 @@ def compare(data, folder, pair=("fixed", "adaptive")):
 def check_starts(first, second):
     if from_hole(first) != from_hole(second):
         raise ValueError("Mixed pilot starts")
+    for name in ("adjust-depth", "current.txt"):
+        if (first / name).exists() != (second / name).exists():
+            raise ValueError("Mixed pilot modes")
+    if (first / "adjust-depth").exists():
+        if {first.name, second.name} != {"fixed", "adaptive"}:
+            raise ValueError("Expected fixed and adaptive pilots")
+        for name in ("current.txt", "world.sdf"):
+            a, b = first / name, second / name
+            if not a.is_file() or not b.is_file() or not a.stat().st_size or a.read_bytes() != b.read_bytes():
+                raise ValueError(f"Inconsistent {name}")
 
 
 def compare_runs(data, runs):

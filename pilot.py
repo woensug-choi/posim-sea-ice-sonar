@@ -30,7 +30,7 @@ def next_line(policy, y, width, sigma, matched):
     return min(46., y + float(step))
 
 
-def decide(policy, y, nav, stamps, readings, depth=20.):
+def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False):
     """Consume estimates only. Ignore newer frames without matching navigation."""
     if nav.shape[1] != 9 or policy not in ("fixed", "adaptive", "depth"):
         raise ValueError("Expected a pilot policy and navigation estimates only")
@@ -54,7 +54,7 @@ def decide(policy, y, nav, stamps, readings, depth=20.):
                   width_p10_m=width, sigma_m=float(sigma), matches=matches,
                   shift_m=(corrected[-1]-xy[-1]).tolist(),
                   next_y_m=next_line(policy, y, width, sigma, matches))
-    if policy == "depth":
+    if policy == "depth" or adjust_depth:
         action.update(depth_m=depth, next_depth_m=next_depth(y, depth, width))
     return action
 
@@ -63,12 +63,13 @@ if __name__ == "__main__":
     start = time.monotonic()
     policy = Path("policy.txt").read_text().strip()
     y, z = np.loadtxt("waypoints.txt")[-1, 1:3]
-    decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")), depth=float(-z-.19))
+    decision = decide(policy, y, np.loadtxt("observations.txt"), *native(Path(".")),
+                      depth=float(-z-.19), adjust_depth=Path("adjust-depth").exists())
     decision["processing_s"] = time.monotonic()-start
     with open("decisions.jsonl", "a") as log:
         print(json.dumps(decision, allow_nan=False), file=log)
     with open("response.txt", "w") as output:
         response = [*decision["shift_m"], decision["next_y_m"]]
-        if policy == "depth":
+        if "next_depth_m" in decision:
             response.append(decision["next_depth_m"])
         print(*response, file=output)

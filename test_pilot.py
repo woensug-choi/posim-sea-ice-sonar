@@ -73,7 +73,10 @@ class Pilot(unittest.TestCase):
         self.assertEqual(depth["next_depth_m"], 21.)
         self.assertNotIn("depth_m", first)
         self.assertEqual(first, decide("fixed", -46., nav, stamps, readings))
+        integrated = decide("adaptive", -46., nav, stamps, readings, adjust_depth=True)
+        self.assertEqual(integrated, depth)
         readings[39:] = 1.
+        self.assertEqual(decide("adaptive", -46., nav, stamps, readings, adjust_depth=True), integrated)
         self.assertEqual(decide("depth", -46., nav, stamps, readings), depth)
         self.assertEqual(decide("adaptive", -46., nav, stamps, readings), first)
         with self.assertRaises(ValueError):
@@ -101,7 +104,14 @@ class Pilot(unittest.TestCase):
             (folder / "from-hole.txt").write_text("20200505\n")
             with self.assertRaisesRegex(ValueError, "Mixed"):
                 compare(Path(tmp), Path(tmp))
-            for offset in (1, 0):
+            for integrated, offset in ((False, 1), (True, 1), (False, 0)):
+                if integrated:
+                    (folder / "adjust-depth").touch()
+                    (folder / "compensate").touch()
+                    (folder / "current.txt").write_text("grid")
+                elif not offset:
+                    for name in ("adjust-depth", "compensate", "current.txt"):
+                        (folder / name).unlink()
                 if not offset:
                     (folder / "from-hole.txt").unlink()
                 nav = np.zeros((9+offset, 15))
@@ -115,6 +125,10 @@ class Pilot(unittest.TestCase):
                                 width_p10_m=None, sigma_m=.1, matches=0,
                                 last_ping_s=2*i+.9+offset)
                            for i, y in enumerate(range(-46, 47, 23))]
+                if integrated:
+                    for i, action in enumerate(actions):
+                        action.update(width_p10_m=50., depth_m=min(20+i, 22),
+                                      next_depth_m=min(21+i, 22))
                 with patch("pilot_score.check_route", return_value=(nav, 12)) as check:
                     for delta in (0, -.6, .2):
                         actions[0]["last_ping_s"] = .9+offset+delta
@@ -127,6 +141,15 @@ class Pilot(unittest.TestCase):
                             plan = check.call_args.args[2]
                             self.assertEqual(len(plan), 10+offset)
                             np.testing.assert_array_equal(plan[0, :3], nav[0, 9:12])
+                    if integrated:
+                        np.testing.assert_allclose(plan[1::2, 2], [-20.19, -21.19, -22.19, -22.19, -22.19])
+                        for key in ("depth_m", "next_depth_m"):
+                            actions[-1][key] -= 1
+                            (folder / "decisions.jsonl").write_text("\n".join(map(json.dumps, actions)))
+                            with self.assertRaisesRegex(ValueError, "depth"):
+                                route(folder)
+                            actions[-1][key] += 1
+                        (folder / "decisions.jsonl").write_text("\n".join(map(json.dumps, actions)))
                     nav[0, 9] += 1
                     with self.assertRaisesRegex(ValueError, "spawn"):
                         route(folder)

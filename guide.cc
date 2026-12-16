@@ -92,12 +92,13 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     std::ifstream response("response.txt");
     std::string policy;
     if (!(std::ifstream("policy.txt") >> policy)) return false;
+    const bool adjust = policy == "depth" || std::filesystem::exists("adjust-depth");
     double x, y, next, depth = 20.;
     char extra;
     if (!(response >> x) || !std::isspace(response.peek()) ||
         !(response >> y) || !std::isspace(response.peek()) ||
         !(response >> next) ||
-        (policy == "depth" && (!std::isspace(response.peek()) || !(response >> depth))) ||
+        (adjust && (!std::isspace(response.peek()) || !(response >> depth))) ||
         (response >> extra) || !response.eof() ||
         !std::isfinite(depth) || depth < 20 || depth > 22 ||
         !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(next))

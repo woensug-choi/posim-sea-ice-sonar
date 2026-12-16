@@ -106,6 +106,39 @@ class Survey(unittest.TestCase):
                                                          [60, -46, -20.19, 0]])
                     np.testing.assert_array_equal(heavy.call_args.args[1], plan[0])
 
+    def test_integrated_pair(self):
+        import xml.etree.ElementTree as ET
+        from unittest.mock import patch
+        from scene import scene
+        from pilot_score import check_starts
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            flow = root / "flow"
+            flow.write_text("grid")
+            options = dict(pilot="fixed", from_hole=True, adjust_depth=True,
+                           current=flow, compensate_current=True)
+            for change in (dict(pilot="depth"), dict(pilot=None), dict(from_hole=False),
+                           dict(adjust_depth=False), dict(current=None), dict(compensate_current=False)):
+                with self.assertRaises(ValueError):
+                    scene(None, DATES[1], root / "invalid", None, **(options | change))
+                self.assertFalse((root / "invalid").exists())
+            fixed, adaptive = root / "fixed", root / "adaptive"
+            x = np.arange(2)
+            with patch("scene.heavy", return_value=ET.Element("model")), \
+                    patch("scene.grid", return_value=(x, x, np.zeros((2, 2)))), patch("scene.mesh"):
+                for folder in (fixed, adaptive):
+                    scene(None, DATES[1], folder, None, **(options | dict(pilot=folder.name)))
+                    self.assertTrue((folder / "adjust-depth").is_file())
+            check_starts(fixed, adaptive)
+            for name in ("compensate", "adjust-depth", "current.txt", "world.sdf", "from-hole.txt"):
+                path = adaptive / name
+                original = path.read_bytes()
+                path.write_text("changed")
+                with self.assertRaises(ValueError):
+                    check_starts(fixed, adaptive)
+                path.write_bytes(original)
+
     def test_full_hole_flight(self):
         import xml.etree.ElementTree as ET
         from unittest.mock import patch

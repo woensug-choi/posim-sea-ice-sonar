@@ -115,16 +115,21 @@ def mesh(link, folder, x, y, draft):
 
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
-          current=None, compensate_current=False, from_hole=False):
-    if from_hole and (date != DATES[1] or pilot not in (None, "fixed", "adaptive")
+          current=None, compensate_current=False, from_hole=False, adjust_depth=False):
+    if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "adaptive")
+                         or check or flight or not from_hole or current is None or not compensate_current):
+        raise ValueError("--adjust-depth requires 20200505 fixed/adaptive --from-hole --current --compensate-current")
+    if from_hole and not adjust_depth and (date != DATES[1] or pilot not in (None, "fixed", "adaptive")
                       or check or (flight and pilot) or current is not None):
         raise ValueError("--from-hole requires 20200505 full survey or fixed/adaptive pilot without current")
     if compensate_current and current is None:
         raise ValueError("--compensate-current requires --current")
-    if current is not None and (date != "20200505" or flight or
+    if current is not None and not adjust_depth and (date != "20200505" or flight or
                                 not (pilot == "fixed" or (check and pilot is None))):
         raise ValueError("--current requires 20200505 and --check or --pilot fixed")
     folder.mkdir(exist_ok=False, parents=True)
+    if adjust_depth:
+        (folder / "adjust-depth").touch()
     if current is not None:
         shutil.copyfile(current, folder / "current.txt")
         if compensate_current:
@@ -184,6 +189,7 @@ if __name__ == "__main__":
     # POSIM 1.2.0 normalizes zero to stride one in MultibeamSonarSensor.
     parser.add_argument("--ray-skips", type=int, default=1, choices=(0, 1))
     parser.add_argument("--from-hole", action="store_true")
+    parser.add_argument("--adjust-depth", action="store_true")
     parser.add_argument("--current", type=Path)
     parser.add_argument("--compensate-current", action="store_true")
     mode = parser.add_mutually_exclusive_group()
