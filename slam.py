@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
+from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 
@@ -15,6 +16,7 @@ class Submap(NamedTuple):
     ping: np.ndarray
     levels: list
     track: np.ndarray
+    xyz: np.ndarray
 
 
 def _map(xy, ids, offsets, draft, track):
@@ -44,7 +46,55 @@ def _map(xy, ids, offsets, draft, track):
         support = gaussian_filter(mass, sigma)
         field = gaussian_filter(height, sigma) / np.maximum(support, 1e-9)
         levels.append(np.stack([field, *np.gradient(field), support]))
-    return Submap(origin, cells + origin, pings, levels, track)
+    # One measured centroid per occupied cell, in metres.
+    idx = np.ravel_multi_index(np.rint(points).astype(int).T, shape)
+    count = np.bincount(idx, minlength=mass.size)
+    xyz = np.full((mass.size, 3), np.nan)
+    occupied = count > 0
+    x, y = ((points + origin)*CELL).T
+    for axis, value in enumerate((x, y, z)):
+        total = np.bincount(idx, value, minlength=mass.size)
+        xyz[occupied, axis] = total[occupied] / count[occupied]
+    return Submap(origin, cells + origin, pings, levels, track, xyz.reshape(shape + (3,)))
+
+
+def _icp(a, b, cells, shift):
+    """Match b to a in XYZ with depth and attitude held fixed."""
+    local = cells-a.origin
+    target = a.xyz[tuple(local.T)]
+    valid = np.isfinite(target[:, 2])
+    target = target[valid]
+    i, j = local[valid].T
+    slope = a.levels[-1][1:3, i, j].T / CELL
+    normals = np.column_stack((-slope, np.ones(len(slope))))
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    tree = cKDTree(target)
+    source = b.xyz[tuple((cells-b.origin).T)]
+    source = source[np.isfinite(source[:, 2])]
+    for _ in range(3):
+        moved = source + np.r_[shift, 0.]
+        distance, idx = tree.query(moved, distance_upper_bound=2*CELL)
+        ok = np.isfinite(distance)
+        if ok.sum() < 160:
+            return
+        match = idx[ok]
+        normal = normals[match]
+        residual = np.sum(normal * (moved[ok]-target[match]), axis=1)
+        scale = max(.015, np.median(abs(residual))*2)
+        keep = abs(residual) < 2*scale
+        if keep.sum() < 160:
+            return
+        jac = normal[keep, :2]
+        step, _, _, singular = np.linalg.lstsq(jac, residual[keep], rcond=None)
+        if singular[-1]**2 < max(.025*singular[0]**2, len(jac)*.01**2):
+            return
+        shift -= step
+        if np.linalg.norm(shift) > 2:
+            return
+        if np.linalg.norm(step) < .01*CELL:
+            break
+    if np.linalg.norm(step) <= .1*CELL:
+        return shift, scale**2 / singular[-1]**2
 
 
 def _register(a, b, cells):
@@ -77,7 +127,10 @@ def _register(a, b, cells):
     if np.linalg.norm(step) > .1 or not np.corrcoef(u[0, ok], v[0, ok])[0, 1] >= .9:
         return
     # Approximate inverse variance with a floor for within-window motion.
-    return delta*CELL, 1 / (.05**2 + CELL**2 * scale**2 / lo)
+    result = _icp(a, b, cells, delta*CELL)
+    if result is not None:
+        shift, variance = result
+        return shift, 1 / (.05**2 + max(variance, CELL**2 * scale**2 / lo))
 
 
 def _edges(maps):
@@ -111,8 +164,11 @@ def _edges(maps):
                 yield i, j, *shift, weight
 
 
-def solve(xy, line, offsets, draft):
-    """Return corrected XY and (i, j, correction_x, correction_y, precision)."""
+def solve(xy, line, offsets, draft, *, return_sigma=False):
+    """Return corrected XY and (i, j, correction_x, correction_y, precision).
+
+    Optionally append approximate final per-axis position sigma in metres.
+    """
     maps = []
     for lane in np.unique(line[line >= 0]):
         ids = np.flatnonzero(line == lane)
@@ -123,12 +179,15 @@ def solve(xy, line, offsets, draft):
         if grid:
             maps.append(grid)
     edges = np.array(list(_edges(maps)), float).reshape(-1, 5)
-    if not len(edges):
-        return xy.copy(), edges
 
     # Eliminate intermediate odometry nodes. Brownian drift variance grows
     # with distance (0.3 m RMS over 400 m). Fix the first correction to zero.
-    arc = np.r_[0., np.cumsum(np.maximum(.001, np.linalg.norm(np.diff(xy, axis=0), axis=1)))]
+    drift = .3**2 / 400
+    distances = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+    if not len(edges):
+        result = xy.copy(), edges
+        return (*result, np.sqrt(drift * distances.sum())) if return_sigma else result
+    arc = np.r_[0., np.cumsum(np.maximum(.001, distances))]
     nodes, ends = np.unique(np.r_[0, edges[:, :2].astype(int).ravel()], return_inverse=True)
     n = len(nodes)-1
     pairs = np.vstack((np.column_stack((np.arange(n), np.arange(n)+1)), ends[1:].reshape(-1, 2)))
@@ -136,11 +195,18 @@ def solve(xy, line, offsets, draft):
                         (np.arange(len(pairs)).repeat(2), pairs.ravel())),
                        shape=(len(pairs), n+1)).tocsr()[:, 1:]
     target = np.vstack((np.zeros((n, 2)), edges[:, 2:4]))
-    weights = np.r_[400/.3**2/np.diff(arc[nodes]), edges[:, 4]]
+    weights = np.r_[1 / (drift * np.diff(arc[nodes])), edges[:, 4]]
     for _ in range(4):
         lhs = graph.multiply(weights[:, None]).T
-        correction = spsolve((lhs @ graph).tocsc(), lhs @ target)
+        information = (lhs @ graph).tocsc()
+        correction = spsolve(information, lhs @ target)
         error = np.linalg.norm((graph @ correction-target)[n:], axis=1)
         weights[n:] = edges[:, 4] / np.maximum(1., error/.12)
-    return xy + np.column_stack([np.interp(arc, arc[nodes], np.r_[0., c])
-                                 for c in correction.T]), edges
+    corrected = xy + np.column_stack([np.interp(arc, arc[nodes], np.r_[0., c])
+                                 for c in correction.T])
+    if return_sigma:
+        last = np.zeros(n)
+        last[-1] = 1.
+        variance = spsolve(information, last)[-1] + drift * distances[nodes[-1]:].sum()
+        return corrected, edges, np.sqrt(variance)
+    return corrected, edges
