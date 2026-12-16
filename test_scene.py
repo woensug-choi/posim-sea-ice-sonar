@@ -58,11 +58,19 @@ class Survey(unittest.TestCase):
             nav[:, 0] = nav[:, 8] = np.arange(1, 50)
             np.savetxt(folder / "nav.txt", nav)
             (folder / "complete.txt").write_text("49")
-            (folder / "world.sdf").write_text(
+            scene = (
                 '<sdf><world><plugin name="Guide"><speed>.55</speed></plugin>'
+                '<model><link name="sonar_link"><pose relative_to="base_link">'
+                '0 0 0.143 0 -1.5707963267948966 0</pose></link></model>'
                 '<plugin name="custom::MultibeamSonarSystem"/></world></sdf>')
+            (folder / "world.sdf").write_text(scene)
             with self.assertRaises(ValueError):
                 navigation(folder, "20200107")
             (folder / "cloud.bin").touch()
+            self.assertEqual(navigation(folder, "20200107")[1], 49)
             with self.assertRaises(ValueError):
                 navigation(folder, "20200505")
+            for stale in [scene.replace("0.143", "0.24"), scene.replace("-1.57", "1.57")]:
+                (folder / "world.sdf").write_text(stale)
+                with self.assertRaisesRegex(ValueError, "sonar mount"):
+                    navigation(folder, "20200107")

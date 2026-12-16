@@ -58,6 +58,11 @@ def navigation(folder, date, short=False):
     if plan.shape != expected.shape or not np.allclose(plan, expected, atol=1e-6, rtol=0):
         raise ValueError("Run does not match the survey plan")
     world = ET.parse(folder / "world.sdf")
+    link = world.find(".//link[@name='sonar_link']")
+    mount = np.fromstring(link.findtext("pose"), sep=" ") if link is not None else np.empty(0)
+    if (mount.shape != (6,) or link.find("pose").get("relative_to") != "base_link"
+            or not np.allclose(mount, [0, 0, MOUNT, 0, -np.pi/2, 0], atol=1e-8, rtol=0)):
+        raise ValueError("Run does not match the current sonar mount")
     speed = float(world.findtext(".//plugin[@name='Guide']/speed"))
     rendered = world.find(".//plugin[@name='custom::MultibeamSonarSystem']") is not None
     if speed != (.55 if date == DATES[0] else .72) or rendered != (folder / "cloud.bin").exists():
