@@ -18,7 +18,8 @@ class EdgeScene(unittest.TestCase):
             root = Path(tmp)
             current = root / "flow"
             current.write_text("fixture\n")
-            for variant, bounds in (("near", (-17, 13, -8, 27)), ("far", (-21, 21, -27, 8))):
+            for variant, bounds in (("near", (-17, 13, -8, 27)), ("far", (-21, 21, -27, 8)),
+                                    ("wide", (-17, 13, -8, 49))):
                 folder = root / variant
                 with patch("scene.grid", return_value=(axis, axis, draft)), \
                      patch("scene.heavy", return_value=ET.Element("model")), \

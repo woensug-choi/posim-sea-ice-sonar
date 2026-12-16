@@ -45,3 +45,17 @@ class Exploration(unittest.TestCase):
             decide(np.zeros((90, 15)), stamps, ranges)
         with self.assertRaisesRegex(ValueError, "recent"):
             decide(nav, stamps[:12], ranges[:12])
+
+    def test_repeat_direction_and_lateral_evidence(self):
+        from edge_policy import leg_ids, side_evidence
+        ids = leg_ids(np.array([0, 0, -1, 1, 1, -1, 0, 0, 0]))
+        np.testing.assert_array_equal(ids, [0, 0, -1, 1, 1, -1, 2, 2, 2])
+        x = np.arange(9.)
+        draft = np.full((9, 480), 2.)
+        draft[:, :12] = 0.
+        self.assertEqual(side_evidence(x, draft, ids), ([7, 0], [0, 3]))
+        draft[:, -12:] = np.nan
+        self.assertEqual(side_evidence(x, draft, ids), ([7, 0], [0, 0]))
+        draft[-3:, -12:] = 0.
+        self.assertEqual(side_evidence(x, draft, ids), ([7, 3], [0, 0]))
+        self.assertEqual(side_evidence(x*0, draft, ids)[0], [1, 1])

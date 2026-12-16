@@ -9,7 +9,8 @@ import numpy as np
 ET.register_namespace("gz", "http://gazebosim.org")
 MOUNT = .143  # Radiating center above base_link, clear of the 136.8 mm rails.
 DATES = ("20200107", "20200505")
-EDGE_BOUNDS = {"near": (-17, 13, -8, 27), "far": (-21, 21, -27, 8)}
+EDGE_BOUNDS = {"near": (-17, 13, -8, 27), "far": (-21, 21, -27, 8),
+               "wide": (-17, 13, -8, 49)}
 
 
 def waypoints(date, check=False):

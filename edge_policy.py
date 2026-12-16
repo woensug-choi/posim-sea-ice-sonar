@@ -1,4 +1,4 @@
-"""Two-pass exploration probe. Inputs are estimated navigation and upward ranges."""
+"""Explore until both along-track and across-track edges have been observed. Inputs are estimated navigation and upward ranges."""
 import json
 from pathlib import Path
 
@@ -40,6 +40,29 @@ def offset_from_ice(offsets, ice):
     return float(np.clip(side * .60, -14, 14))
 
 
+def leg_ids(tags):
+    # Direction tags repeat after a second reversal. Keep distinct SLAM submaps.
+    active = tags >= 0
+    starts = active & np.r_[True, ~active[:-1]]
+    return np.where(active, np.cumsum(starts)-1, -1)
+
+
+def side_evidence(x, draft, lines):
+    """Require ice at nadir and corroboration at three distinct 1 m stations."""
+    ice = (draft >= .65) & (draft <= 18)
+    inside = (lines >= 0) & (ice[:, 232:248].sum(axis=1) >= 12)
+    latest = lines == lines[-1]
+
+    def stations(mask):
+        return int(len(np.unique(np.floor(x[inside & mask]))))
+
+    water, more = [], []
+    for side in (slice(0, 12), slice(-12, None)):
+        water.append(stations((abs(draft[:, side]) <= .20).sum(axis=1) >= 9))
+        more.append(stations(latest & (ice[:, side].sum(axis=1) >= 9)))
+    return water, more
+
+
 def decide(nav, stamps, ranges):
     if nav.ndim != 2 or nav.shape[1] != 9:
         raise ValueError("Only estimated navigation is accepted")
@@ -50,7 +73,7 @@ def decide(nav, stamps, ranges):
     t = stamps[1:3*n:3]
     readings = ranges[:3*n].reshape(n, 3, 480).mean(axis=1)
     xy, offsets, draft = project(pose(nav, t, False), readings, "20200505")
-    lanes = nav[np.searchsorted(nav[:, 0]-.01, t), 7].astype(int)
+    lanes = leg_ids(nav[:, 7])[np.searchsorted(nav[:, 0]-.01, t)]
     ice = (draft >= .65) & (draft <= 18)
     corrected, edges = solve(xy, lanes, offsets, np.where(ice, draft, np.nan))
     shift = corrected[-1] - xy[-1]
@@ -62,17 +85,32 @@ def decide(nav, stamps, ranges):
         # Confirm re-entry under ice before proceeding in the reverse direction.
         if not (ice[-3:, 232:248].sum(axis=1) >= 12).all():
             raise ValueError("Return lane not confirmed under ice")
-        action.update(reason="reverse", goal=[x-4, y, 1])
+        reverse = 1-int(nav[nav[:, 7] >= 0, 7][-1])
+        action.update(reason="reverse", goal=[x+(-4 if reverse else 4), y, reverse])
         return action
-    mask = lanes == lane
+    mask = lanes == lanes[-1]
     edge = crossing(corrected[mask, 0], draft[mask])
     if edge is None:
         action.update(reason="advance", goal=[x+(4 if lane == 0 else -4), y, lane])
-    elif lane == 0:
-        delta = offset_from_ice(offsets[mask], ice[mask])
-        action.update(reason="turn", edge_x_m=edge, lateral_m=delta, goal=[edge-2, y+delta, -1])
+        return action
+
+    water, more = side_evidence(corrected[:, 0], draft, lanes)
+    sides = [n >= 3 for n in water]
+    action.update(edge_x_m=edge, sides=sides, water_stations=water, ice_stations=more)
+    if lanes[-1] >= 1 and all(sides):
+        action.update(reason="surveyed", goal=None)
     else:
-        action.update(reason="second_edge", edge_x_m=edge, goal=None)
+        # First reversal explores the opposite longitudinal edge. Later
+        # reversals require actual ice reaching the still-open side of the fan.
+        delta = offset_from_ice(offsets[mask], ice[mask])
+        if not all(sides):
+            candidates = [i for i in (0, 1) if not sides[i] and more[i] >= 3]
+            if not candidates:
+                raise ValueError("Unconfirmed lateral boundary, hold")
+            side = max(candidates, key=lambda i: more[i])
+            delta = (-1 if side == 0 else 1) * abs(delta)
+        inside = edge + (2 if lane == 1 else -2)
+        action.update(reason="turn", lateral_m=delta, goal=[inside, y+delta, -1])
     return action
 
 
