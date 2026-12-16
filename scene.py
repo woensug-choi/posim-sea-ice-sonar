@@ -1,5 +1,6 @@
 """Build an upward-looking POSIM Heavy and a floe-fixed survey in Gazebo."""
 import argparse
+import shutil
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -113,8 +114,18 @@ def mesh(link, folder, x, y, draft):
                 <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
 
 
-def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1):
+def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
+          current=None, compensate_current=False):
+    if compensate_current and current is None:
+        raise ValueError("--compensate-current requires --current")
+    if current is not None and (date != "20200505" or flight or
+                                not (pilot == "fixed" or (check and pilot is None))):
+        raise ValueError("--current requires 20200505 and --check or --pilot fixed")
     folder.mkdir(exist_ok=False, parents=True)
+    if current is not None:
+        shutil.copyfile(current, folder / "current.txt")
+        if compensate_current:
+            (folder / "compensate").touch()
     path = waypoints(date, check)
     if pilot:
         if date != DATES[1]:
@@ -166,6 +177,8 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, default=Path("data"))
     # POSIM 1.2.0 normalizes zero to stride one in MultibeamSonarSensor.
     parser.add_argument("--ray-skips", type=int, default=1, choices=(0, 1))
+    parser.add_argument("--current", type=Path)
+    parser.add_argument("--compensate-current", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")

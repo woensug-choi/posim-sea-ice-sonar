@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@
 #include <gz/sim/System.hh>
 #include <gz/sim/Util.hh>
 #include <gz/transport/Node.hh>
+
+#include "current.hh"
 
 namespace sim = gz::sim;
 using Vec = gz::math::Vector3d;
@@ -45,6 +48,16 @@ class Guide : public sim::System, public sim::ISystemConfigure,
   Vec position, bias;
   double trim = -4.4;  // N, initial compensation for displaced seawater.
   double nextLog = 0, nextProgress = 0, speed = 1;
+
+  std::optional<CurrentSensor> current;
+  Vec estimate{0, 0, 0};
+  double nextSample = 0;
+  bool compensate = false;
+
+  static Vec drag(const Vec &q) {
+    return {58.42 * q.X() * std::abs(q.X()), 55.137 * q.Y() * std::abs(q.Y()),
+            124.818 * q.Z() * std::abs(q.Z())};
+  }
 
   Vec noise(double sigma) {
     return Vec{normal(rng), normal(rng), normal(rng)} * sigma;
@@ -133,6 +146,14 @@ class Guide : public sim::System, public sim::ISystemConfigure,
       }
       observations << std::setprecision(12);
     }
+    compensate = std::filesystem::exists("compensate");
+    if (compensate || std::filesystem::exists("current.txt")) {
+      if (!current.emplace().open(node)) {
+        std::cerr << "Guide requires valid current.txt, current publisher and writable current.csv\n";
+        manager.Emit<sim::events::Stop>();
+        return;
+      }
+    }
     position = path.front().position;
     bias = noise(.0006);
     std::cout << std::setprecision(12) << "Guide speed " << speed
@@ -152,6 +173,11 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     double dt = std::chrono::duration<double>(info.dt).count();
     // The cached WorldPose may still be zero on the first physics tick.
     const auto truth = sim::worldPose(base.Entity(), ecm);
+    if (current && !current->publish(truth.Pos())) {
+      std::cerr << "Guide failed to publish current\n";
+      events->Emit<sim::events::Stop>();
+      return;
+    }
     auto v = base.WorldLinearVelocity(ecm);
     auto w = base.WorldAngularVelocity(ecm);
     if (!v || !w || dt <= 0) return;
@@ -207,7 +233,24 @@ class Guide : public sim::System, public sim::ISystemConfigure,
     Vec force(58.42 * u * std::abs(u) + 52 * (u - velocity.X()),
               55.137 * s * std::abs(s) + 52 * (s - velocity.Y()),
               trim + 60 * std::clamp(error.Z(), -.5, .5) - 52 * velocity.Z());
-    command(attitude.RotateVectorReverse(force), angles * -14. - rates * 3.8);
+    Vec demand = attitude.RotateVectorReverse(force);
+    if (current) {
+      const bool sample = t >= nextSample;
+      if (sample) {
+        Vec water = current->sample(truth.Rot(), *v);
+        estimate += (attitude.RotateVector(body - water) - estimate) * (1 - std::exp(-.5 / 3.));
+        estimate.Z() = 0;
+        nextSample += .5;
+      }
+      Vec added{0, 0, 0};
+      if (compensate) {
+        Vec q = attitude.RotateVectorReverse(Vec{u, s, 0});
+        added = drag(q - attitude.RotateVectorReverse(estimate)) - drag(q);
+        demand += added;
+      }
+      if (sample) current->record(t, body, estimate, added);
+    }
+    command(demand, angles * -14. - rates * 3.8);
   }
 };
 
