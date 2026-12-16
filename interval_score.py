@@ -9,6 +9,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from edge_score import replay_flight
+from reconstruct import project
+from sonar import native, pose
 
 
 def water_events(draft, ids):
@@ -27,6 +29,10 @@ def measure(folder, interval, axes):
     result, decisions, nav, line, _, _, draft = replay_flight(folder, interval)
     stamps, receipts = np.loadtxt(folder / "timing.txt")[:, :2].T
     time = nav[:, 0]-.01
+    # Retrospective diagnostic only. Flight decisions use triplets.
+    _, ranges = native(folder)
+    _, _, raw = project(pose(nav[:, :9], stamps, False), ranges, "20200505")
+    raw_water = (abs(raw[:, 232:248]) <= .20).sum(axis=1) >= 12
     recent = time >= time[-1]-.2-1e-8
     steps = np.linalg.norm(np.diff(nav[recent, 9:12], axis=0), axis=1)
     dt = np.diff(time[recent])
@@ -50,14 +56,24 @@ def measure(folder, interval, axes):
         first, confirmed = water_events(draft, ids)
         events = dict(first_water=receipts[3*first+2], confirmed=receipts[3*confirmed+2],
                       decision=row["decision_s"], furthest=time[peak])
-        leg = dict(crossing_s=crossing, furthest_x_m=nav[peak, 9])
+        j = np.flatnonzero(raw_water & (stamps >= time[start]) & (stamps <= row["decision_s"]))[0]
+        leg = dict(crossing_s=crossing, furthest_x_m=nav[peak, 9],
+                   single_ping=dict(time_s=receipts[j], since_crossing_s=receipts[j]-crossing,
+                                    past_edge_m=np.interp(receipts[j], time, distance)))
         window = slice(np.searchsorted(time, crossing-.5), min(end, peak+15) if k == 0 else end)
-        curve, = ax.plot(time[window]-crossing, distance[window], label=f"{interval} m checks")
+        curve, = ax.plot(time[window]-crossing, distance[window], label=f"{interval} m checks",
+                         color="#086592" if interval == 1 else "#c84a14",
+                         linestyle="-" if interval == 1 else "--", linewidth=2)
+        ax.annotate(f"{distance[peak]:.2f} m", (time[peak]-crossing, distance[peak]),
+                    xytext=((-22, 14) if interval == 1 and k == 0 else (16, -19) if interval == 1 else (-1, 11)), textcoords="offset points", ha="center", color=curve.get_color(),
+                    weight="bold", fontsize=10)
         for (name, t), marker in zip(events.items(), ("o", "^", "s", "x")):
             d = np.interp(t, time, distance)
             leg[name] = dict(time_s=t, since_crossing_s=t-crossing, past_edge_m=d)
             ax.plot(t-crossing, d, marker=marker, color=curve.get_color(), fillstyle="none",
-                    label=name.replace("_", " ") if interval == 1 else None)
+                    label={"first_water": "First water triplet", "confirmed": "Three water triplets",
+                           "decision": "Decision", "furthest": "Maximum excursion"}[name]
+                    if interval == 1 else None)
         for name, index in (("first_water", first), ("confirmed", confirmed)):
             t = stamps[3*index+1]
             leg[name].update(center_stamp_s=t, center_past_edge_m=np.interp(t, time, distance))
@@ -66,7 +82,7 @@ def measure(folder, interval, axes):
 
 
 def compare(folder):
-    for name in ("world.sdf", "current.txt"):
+    for name in ("world.sdf", "current.txt", "verified.log"):
         if (folder / "1/near" / name).read_bytes() != (folder / "4/near" / name).read_bytes():
             raise ValueError("Flight inputs differ")
     fig = Figure(figsize=(10, 4.5), layout="constrained")
@@ -75,9 +91,10 @@ def compare(folder):
     results = {str(i): measure(folder / str(i) / "near", i, axes) for i in (1, 4)}
     for ax, title in zip(axes, ("East turn", "West stop")):
         ax.set(title=title, xlabel="Seconds from nominal edge crossing")
-        ax.grid(alpha=.2)
+        ax.grid(alpha=.18)
+        ax.margins(x=.08, y=.12)
     axes[0].set_ylabel("True distance past edge [m]")
-    axes[0].legend(fontsize=8)
+    axes[0].legend(fontsize=9, loc="upper left", frameon=False)
     fig.savefig(folder / "interval.png", dpi=160)
     (folder / "interval.json").write_text(json.dumps(results, indent=2, allow_nan=False)+"\n")
 

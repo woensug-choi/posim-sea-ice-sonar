@@ -38,6 +38,7 @@ def replay_flight(folder, interval=None):
     np.testing.assert_array_equal(nav[:, 7], np.array(plan)[nav[:, 8].astype(int), 3])
     np.testing.assert_allclose(nav[0, 9:12], plan[0][:3], atol=.01)
     stamps, ranges = native(folder)
+    receipts = np.loadtxt(folder / "timing.txt")[:, 1]
     # Repeat every decision without access to later pings or true poses.
     observed, stopped = [], []
     for i, row in enumerate(decisions, 1):
@@ -45,6 +46,9 @@ def replay_flight(folder, interval=None):
         if history[-1, 8] != i or abs(history[-1, 0]-.01-row["decision_s"]) > 1e-8:
             raise ValueError("Decision time does not match target")
         n = row["pings"]
+        if (n % 3 or not 0 < n <= len(stamps) or stamps[n-1] != row["last_ping_s"]
+                or receipts[n-1] > history[-1, 0] + 1e-8):
+            raise ValueError("Sonar evidence was not available at the checkpoint")
         inputs = history, stamps[:n], ranges[:n]
         replay = decide(*inputs) if interval is None else decide(*inputs, interval)
         if (replay["reason"] != row["reason"] or replay["pings"] != n
@@ -133,7 +137,6 @@ def compare(folder):
     fig = Figure(figsize=(15, 9), layout="constrained")
     FigureCanvasAgg(fig)
     axes = fig.subplots(1, 3)
-    fig.suptitle("Autonomous turn test    /    Three hidden floes", fontsize=17, weight="bold")
     result = {}
     for ax, variant in zip(axes, variants):
         image, result[variant] = evaluate(folder / variant, ax)
