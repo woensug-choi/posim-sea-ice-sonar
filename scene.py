@@ -116,9 +116,9 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False):
-    if from_hole and (date != DATES[1] or pilot not in ("fixed", "adaptive")
-                      or check or flight or current is not None):
-        raise ValueError("--from-hole requires 20200505 and --pilot fixed or adaptive without current")
+    if from_hole and (date != DATES[1] or pilot not in (None, "fixed", "adaptive")
+                      or check or (flight and pilot) or current is not None):
+        raise ValueError("--from-hole requires 20200505 full survey or fixed/adaptive pilot without current")
     if compensate_current and current is None:
         raise ValueError("--compensate-current requires --current")
     if current is not None and (date != "20200505" or flight or
@@ -135,9 +135,9 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
             raise ValueError("The pilot is defined in the 5 May frame")
         (folder / "policy.txt").write_text(pilot + "\n")
         path = np.array([[-60, -46, -20.19, -1], [60, -46, -20.19, 0]])
-        if from_hole:
-            path = np.vstack(([0, 0, -20.19, -1], path))
-            (folder / "from-hole.txt").write_text(date + "\n")
+    if from_hole:
+        path = np.vstack(([0, 0, -20.19, -1], path))
+        (folder / "from-hole.txt").write_text(date + "\n")
     np.savetxt(folder / "waypoints.txt", path, fmt="%.6f %.6f %.6f %d")
     root = ET.fromstring("""<sdf version="1.10"><world name="ice">
       <physics name="physics" type="ignored"><max_step_size>0.01</max_step_size>

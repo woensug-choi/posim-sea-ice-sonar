@@ -54,7 +54,20 @@ def trace(scene, poses):
 
 
 def navigation(folder, date, short=False):
-    return check_route(folder, date, waypoints(date, check=short and date != "plate"))
+    plan = waypoints(date, check=short and date != "plate")
+    marker = folder / "from-hole.txt"
+    if not marker.exists():
+        return check_route(folder, date, plan)
+    if (short or date != DATES[1] or marker.read_text().strip() != date
+            or (folder / "current.txt").exists()):
+        raise ValueError("Invalid hole launch")
+    plan = np.vstack(([0, 0, -20.19, -1], plan))
+    nav, finish = check_route(folder, date, plan)
+    if not np.allclose(nav[0, 9:12], plan[0, :3], atol=.01, rtol=0):
+        raise ValueError("Unexpected survey spawn")
+    if not np.array_equal(nav[:, 7], plan[nav[:, 8].astype(int), 3]):
+        raise ValueError("Inconsistent navigation lane")
+    return nav, finish
 
 
 def check_route(folder, date, expected):

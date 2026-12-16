@@ -89,7 +89,7 @@ class Survey(unittest.TestCase):
         from unittest.mock import patch
         from scene import scene
         with tempfile.TemporaryDirectory() as tmp:
-            for policy, current in [(None, None), ("depth", None), ("fixed", "current")]:
+            for policy, current in [("depth", None), ("fixed", "current")]:
                 with self.assertRaisesRegex(ValueError, "from-hole"):
                     scene(None, DATES[1], Path(tmp)/"invalid", None,
                           pilot=policy, from_hole=True, current=current)
@@ -105,3 +105,43 @@ class Survey(unittest.TestCase):
                                                          [-60, -46, -20.19, -1],
                                                          [60, -46, -20.19, 0]])
                     np.testing.assert_array_equal(heavy.call_args.args[1], plan[0])
+
+    def test_full_hole_flight(self):
+        import xml.etree.ElementTree as ET
+        from unittest.mock import patch
+        from scene import scene
+        from sonar import navigation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "flight"
+            for date, check in [(DATES[0], False), ("plate", False), (DATES[1], True)]:
+                with self.assertRaisesRegex(ValueError, "from-hole"):
+                    scene(None, date, folder, None, check=check, from_hole=True)
+            model = ET.fromstring(
+                '<model><plugin name="Guide"><speed>.72</speed></plugin>'
+                '<link name="sonar_link"><pose relative_to="base_link">'
+                '0 0 0.143 0 -1.5707963267948966 0</pose></link></model>')
+            with patch("scene.heavy", return_value=model):
+                scene(None, DATES[1], folder, None, flight=True, from_hole=True)
+            plan = np.loadtxt(folder / "waypoints.txt")
+            np.testing.assert_array_equal(plan[0], [0, 0, -20.19, -1])
+            np.testing.assert_allclose(plan[1:], waypoints(DATES[1]), atol=1e-6)
+            nav = np.zeros((50, 15))
+            nav[:, 0] = nav[:, 8] = np.arange(1, 51)
+            nav[:, 7] = plan[1:, 3]
+            nav[0, 9:12] = plan[0, :3]
+            np.savetxt(folder / "nav.txt", nav)
+            (folder / "complete.txt").write_text("50")
+            (folder / "sim.log").write_text("".join(
+                f"Guide reached waypoint {i} at {i} s\n" for i in range(1, 51)))
+            self.assertEqual(navigation(folder, DATES[1])[1], 50)
+            nav[0, 9] = -60
+            np.savetxt(folder / "nav.txt", nav)
+            with self.assertRaisesRegex(ValueError, "spawn"):
+                navigation(folder, DATES[1])
+            (folder / "from-hole.txt").write_text("wrong")
+            with self.assertRaisesRegex(ValueError, "launch"):
+                navigation(folder, DATES[1])
+            (folder / "from-hole.txt").unlink()
+            with self.assertRaisesRegex(ValueError, "survey plan"):
+                navigation(folder, DATES[1])
