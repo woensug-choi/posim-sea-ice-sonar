@@ -7,7 +7,7 @@ import numpy as np
 
 from scene import DATES, MOUNT, source
 from slam import solve
-from sonar import RATE, native, navigation, pose, rays, terrain, trace
+from sonar import RATE, THETA, native, navigation, pose, rays, terrain, trace
 
 
 def field_frame(xy, date):
@@ -37,7 +37,8 @@ def observe(folder, data, date, nav, noisy):
     else:
         surface = terrain(data, date)
         stamp = np.arange(nav[0, 0] - .01, nav[-1, 0] - .01, 1/RATE)
-    if stamp[0] < nav[0, 0] - .1 or stamp[-1] > nav[-1, 0] + .1 or np.diff(stamp).max() > .5:
+    gaps = np.diff(np.r_[nav[0, 0]-.01, stamp, nav[-1, 0]])
+    if len(stamp) < 3 or gaps.min() < -.1 or gaps.max() > .5:
         raise ValueError("Sonar clock mismatch or gap over half a second")
     x, y, z = source(data, date)
     valid = (z >= 0) & (z <= 18)
@@ -164,9 +165,14 @@ def score(ref, mask, images, positions, edges):
     return stats
 
 
-def reconstruct(data, folder, date, noisy, check=False):
+def reconstruct(data, folder, date, noisy, check=False, central=False):
     nav, duration = navigation(folder, date, short=check)
     t, ranges, centers = observe(folder, data, date, nav, noisy)
+    if central:
+        # At 18 m clearance, a 23 m separation gives about 30% nominal overlap.
+        # Keep the original angles and stamps, censoring the same beams in both paths.
+        outer = abs(THETA) > np.deg2rad(42.5)
+        ranges[:, outer] = centers[:, outer] = np.nan
     line = nav[np.searchsorted(nav[:, 0]-.01, t).clip(max=len(nav)-1), 7].astype(int)
     legs = 2 if check else 25
     sensor = pose(nav, t, False)
@@ -188,7 +194,9 @@ def reconstruct(data, folder, date, noisy, check=False):
                               line, t-nav[0, 0]+.01))
     for key, image in zip(("truth", "dr", "slam"), images):
         summary[key]["area_m2"] = float(area[np.isfinite(image)].sum())
-    summary.update(date=date, noisy=noisy, duration_s=duration-nav[0, 0]+.01,
+    i, j = edges[:, :2].astype(int).T
+    summary.update(date=date, noisy=noisy, central=central, duration_s=duration-nav[0, 0]+.01,
+                   adjacent_closures=int((abs(line[i]-line[j]) == 1).sum()),
                    start_clock_s=nav[0, 0]-.01, legs=legs, groups=len(t),
                    max_group_gap_s=float(np.diff(t).max()), eligible_beams=int(np.isfinite(centers).sum()),
                    pings_used=3*len(t), valid_beams=int(np.isfinite(ranges).sum()),
@@ -199,7 +207,7 @@ def reconstruct(data, folder, date, noisy, check=False):
                    sonar_depth_m=float(np.mean(-truth[:, 2] -
                                        MOUNT*np.cos(truth[:, 3])*np.cos(truth[:, 4]))),
                    end_error_m=float(np.linalg.norm(actual[-1]-xy[-1])))
-    suffix = "_noisy" if noisy else ""
+    suffix = "_central" if central else "_noisy" if noisy else ""
     np.savez(folder / f"map{suffix}.npz", t=t, xy=xy, actual=actual, corrected=corrected,
              edges=edges, line=line, truth=images[0], dr=images[1], slam=images[2])
     report = json.dumps(summary, indent=2, allow_nan=False)
@@ -212,6 +220,8 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("folder", type=Path)
     parser.add_argument("date", choices=DATES)
-    parser.add_argument("--noisy", action="store_true")
+    sensitivity = parser.add_mutually_exclusive_group()
+    sensitivity.add_argument("--noisy", action="store_true")
+    sensitivity.add_argument("--central", action="store_true", help="use only the central 85 degrees")
     parser.add_argument("--check", action="store_true", help="score short native validation lanes")
     reconstruct(**vars(parser.parse_args()))
