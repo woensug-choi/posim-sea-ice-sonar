@@ -2,7 +2,7 @@
 
 [MOSAiC 논문 그림 5](https://pmc.ncbi.nlm.nih.gov/articles/PMC12141493/#Fig5)에서 **(b) 2020년 5월 5일**의 해빙을 비교 대상으로 삼는다. (a) 1월 7일은 별도의 장면으로 선택할 수 있다. [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)에서 BlueROV2 Heavy의 추진기 8개로 지그재그 경로를 따라가며 상향 멀티빔 점군을 기록한다. 같은 기록에서 추측항법과 오프라인 SLAM으로 지도를 만들고, 실측 흘수와 비교한다. 흘수는 수면에서 얼음 밑면까지의 깊이다.
 
-[한국어 연구노트](RESEARCH_NOTES.md)에 자료 선택, 제어식, 시험 판정과 결과를 기록했다. 아래는 새 작업 공간에서 실행하는 방법이다.
+[초록 기준 체크리스트](ABSTRACT_PLAN.md)에서 이번 시험과 후속 연구를 구분한다. [한국어 연구노트](RESEARCH_NOTES.md)에 자료 선택, 제어식, 시험 판정과 결과를 기록했다. 아래는 새 작업 공간에서 실행하는 방법이다.
 
 ## 재현 범위
 
@@ -39,11 +39,43 @@ python sonar.py runs/data "runs/check/$day" "$day"
 python reconstruct.py runs/data "runs/check/$day" "$day" --check
 python timing.py "runs/check/$day"
 run_ice_posim capture.sh runs/check/20200505 runs/view 28.13
+run_ice_posim capture.sh runs/check/20200505 runs/view-clear 28.13 --clear
 ```
 
 `runs/view/mount.png`와 `floe.png`, `survey.png`는 가장 가까운 기록 시각의 기체 자세를 고정하고 같은 지형에 조명과 카메라를 추가한 Gazebo 화면이다. 평판 검사는 흘수 2 m와 좌현 돌출부 4 m를 구별한다. 해빙 검사는 POSIM 거리와 동일 자세의 삼각형 첫 교차 거리를 비교한다. 유효 여부 일치율 99% 이상, 절대 거리 차이의 중앙값 5 cm 이하, 95백분위수 25 cm 이하가 통과 기준이다.
 
-5월 전체 임무는 12.88 km이며 CPU 렌더링에 수 시간이 걸릴 수 있다. 아래 명령은 완주한 한 기록을 세 번 처리한다.
+촬영할 때만 POSIM의 `posim::Underwater` 시스템을 적용한다. 열린 물을 향하는 광선에도 거리 안개와 마린 스노우가 보이도록 기체에서 49 m 떨어진 곳에 충돌 판정이 없는 배경을 둔다. `--clear`는 동일한 자세와 조명에서 이 시스템과 배경을 뺀다. 수중 부유물의 농도나 소나의 산란을 모델링한 장면으로 해석할 수 없다.
+
+## 투입구에서 시작하는 5월 시험
+
+현재 권장하는 시작 조건은 `--from-hole`이다. 빙판 좌표 원점의 투입구 아래, 기체 상단 수심 20 m에서 출발한다. 접근 중에도 위치와 핑을 누적한다. 직선 측선에서만 정합 제약을 구하며 접근·선회 핑도 전체 관측 면적에 센다. 하강과 귀환은 제외한다. 기존 기록을 재현할 때는 이 인자를 생략한다.
+
+```bash
+day=20200505
+pair=runs/hole
+for policy in fixed adaptive; do
+  run_ice_posim run.sh "$day" "$pair/$policy" --pilot "$policy" --data runs/data --from-hole --ray-skips 1
+  python timing.py "$pair/$policy"
+done
+python pilot_score.py runs/data "$pair"
+python pilot_plot.py runs/data "$pair"
+python pilot_coverage.py runs/data "$pair" > "$pair/coverage.json"
+run_ice_posim capture.sh "$pair/fixed" "$pair/launch" 0
+
+out=runs/hole-full
+run_ice_posim run.sh "$day" "$out" --flight --from-hole --data runs/data
+python reconstruct.py runs/data "$out" "$day"
+python plot.py runs/data "$out"
+python track_plot.py runs/data "$out"
+```
+
+위의 두 경로는 POSIM 소나가 실제로 생성한 점군으로 측선 끝에서 SLAM을 다시 푼다. `pilot.json`의 `approach_s`와 `approach_coverage`는 첫 측선이 시작된 항법 시점까지의 시간과 실제 관측 면적 비율이다. `target.footprint`와 `budget.footprint`는 각각 T90과 종료 때의 실제·추정 관측 영역을 사후에 비교한다. 투입구 출발과 측선 출발 기록을 섞어서 채점할 수 없다.
+
+마지막 네 명령은 25개 측선 전체에 대한 POSIM 물리 주행과 Embree 광선 재생이다. 결과의 `source`가 `embree`인지 확인한다. 같은 출발점에서 POSIM 소나로 전체 주행하려면 새 폴더를 지정하고 `--flight`를 생략한다.
+
+## 기존 측선 출발 시험
+
+첫 측선에서 시작한 5월 전체 임무는 12.88 km이며 CPU 렌더링에 수 시간이 걸릴 수 있다. 아래 명령은 완주한 한 기록을 세 번 처리한다.
 
 ```bash
 day=20200505
