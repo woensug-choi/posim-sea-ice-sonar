@@ -34,4 +34,4 @@
 
 `q-*.json`은 특정 면적에 처음 도달했을 때 본 자료만 쓴 결과입니다. 310 m는 반경을 바꾼 보조 실험이어서 해당 시점의 오차를 채점하지 않았습니다. 표의 빈칸은 측정하지 않은 값입니다. `gap_m2`는 실제 모의 위치로 계산한 미관측 면적, `empty_m2`는 추정한 위치로 그린 지도에 값이 없는 면적입니다. `t95`는 95%까지의 초, `end_s`는 새 경로에서 복귀까지의 초입니다. 기록 경로의 끝은 실제 투입구 복귀를 뜻하지 않습니다.
 
-[검증용 SHA-256](archives.sha256)에는 세 ZIP의 해시가 있습니다. 발표 결과에는 `fig5b-input.zip`과 `fig5b-maps.zip`을 사용하세요. `checkpoints.zip`은 앞서 진행한 중앙 구역과 진단 실험의 수치와 그림을 담습니다. 각 압축 파일의 CREDITS.md에 [원자료와 출처](../../presentation/MOSAiC-References.md)를 표기했습니다.
+[검증용 SHA-256](archives.sha256)에는 네 ZIP의 해시가 있습니다. 발표 결과에는 `fig5b-input.zip`과 `fig5b-maps.zip`을 사용하세요. `checkpoints.zip`은 앞서 진행한 중앙 구역과 진단 실험의 수치와 그림을 담습니다. [해빙 모델](../../ICE_MESH.md)은 `fig5b-ice.zip`에 있습니다. 각 압축 파일의 CREDITS.md에 [원자료와 출처](../../presentation/MOSAiC-References.md)를 표기했습니다.

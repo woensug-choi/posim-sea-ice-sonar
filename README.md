@@ -63,6 +63,17 @@ ls runs/input
 | `flow.txt` | 5 m 간격의 모의 수평 유속장 | 두 실험의 해류와 보상 |
 | `CREDITS.md` | 원자료 DOI와 가공 내역 | 자료 출처 확인 |
 
+### 해빙의 3D 형상은 어떻게 만들었나요?
+
+[해빙 모델을 원자료에서 직접 만드는 절차](ICE_MESH.md) · [완성한 OBJ와 SDF 받기](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/fig5b-v3/fig5b-ice.zip)
+
+수치표의 각 위치에 높이 `Z = −흘수`를 주고 이웃 점 네 개를 삼각형 두 개로 연결합니다. 아래 첫 줄은 실측점으로 만든 밑면만 단일 OBJ로 내보냅니다. 두 번째 줄은 가상 소나를 위해 공백을 임시로 연장한 표면을 156개 OBJ로 나눕니다. 위쪽 얼음 표면이나 두께를 가정하지 않았습니다. 3절에서 장면을 만들 때도 같은 함수를 호출하므로 이 두 줄은 형상을 따로 보고 싶을 때만 실행하세요.
+
+```bash
+python ice_mesh.py runs/input 20200505 runs/cad --measured-only
+python ice_mesh.py runs/input 20200505 runs/tiles
+```
+
 ## 3. POSIM 설치와 터미널별 제어 실습
 
 [POSIM 1.2.0](https://github.com/IOES-Lab/POSIM/releases/tag/v1.2.0)의 **빌드된 Linux amd64 이미지**를 설치합니다. 이미지 안에 ROS 2 작업 공간, Gazebo, 로봇과 소나가 있습니다. 이 저장소의 별도 C++ 플러그인만 CMake로 빌드합니다. 여기에는 `ros2 launch`용 패키지가 없고 이미지 안의 POSIM을 다시 `colcon build`할 필요도 없습니다. Apple Silicon에서는 amd64 에뮬레이션이 느릴 수 있습니다.
