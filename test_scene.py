@@ -111,7 +111,7 @@ class Survey(unittest.TestCase):
             x = np.arange(2)
             with patch("scene.heavy", return_value=ET.Element("model")) as heavy, \
                     patch("scene.grid", return_value=(x, x, np.zeros((2, 2)))), patch("scene.mesh"):
-                for policy in ("fixed", "adaptive"):
+                for policy in ("fixed", "width", "adaptive"):
                     folder = Path(tmp) / policy
                     scene(None, DATES[1], folder, None, pilot=policy, from_hole=True)
                     self.assertEqual((folder / "from-hole.txt").read_text(), "20200505\n")
@@ -124,7 +124,7 @@ class Survey(unittest.TestCase):
     def test_center_first_plan(self):
         from pilot import next_depth, next_line
 
-        for policy in ("fixed", "adaptive"):
+        for policy in ("fixed", "width", "adaptive"):
             for y, target in zip([0, 23, 46, -23, -46], [23, 46, -23, -46, 99]):
                 self.assertEqual(next_line(policy, y, None, 0, False, True), target)
         self.assertEqual(next_line("adaptive", -23, 20, 0, True, True), -41)
@@ -164,12 +164,14 @@ class Survey(unittest.TestCase):
                 self.assertEqual((center / "from-hole.txt").read_text(), "20200505\n")
                 np.testing.assert_array_equal(np.loadtxt(center / "waypoints.txt"),
                                               [[0, 0, -20.19, -1], [60, 0, -20.19, 0]])
-                for folder in (fixed, adaptive):
+                for folder in (fixed, adaptive, root / "width"):
                     scene(None, DATES[1], folder, None, **(options | dict(pilot=folder.name)))
                     self.assertEqual(ET.parse(folder / "world.sdf").findtext(".//real_time_factor"), "2")
                     self.assertTrue((folder / "adjust-depth").is_file())
                     self.assertFalse((folder / "center-first").exists())
             check_starts(fixed, adaptive)
+            check_starts(fixed, root / "width")
+            check_starts(root / "width", adaptive)
             for name in ("compensate", "adjust-depth", "current.txt", "world.sdf", "from-hole.txt"):
                 path = adaptive / name
                 original = path.read_bytes()

@@ -32,14 +32,14 @@ def from_hole(folder):
     if not marker.exists():
         return False
     if (not marker.is_file() or marker.read_text().strip() != DATE
-            or folder.name not in ("fixed", "adaptive")):
+            or folder.name not in ("fixed", "width", "adaptive")):
         raise ValueError("Invalid hole launch")
     return True
 
 
 def route(folder):
     policy = (folder / "policy.txt").read_text().strip()
-    if policy != folder.name or policy not in ("fixed", "adaptive", "depth"):
+    if policy != folder.name or policy not in ("fixed", "width", "adaptive", "depth"):
         raise ValueError("Wrong policy")
     decisions = [json.loads(row) for row in (folder / "decisions.jsonl").read_text().splitlines()]
     rows = [[0, 0, -20.19, -1]] if from_hole(folder) else []
@@ -185,8 +185,8 @@ def check_starts(first, second):
         if (first / name).exists() != (second / name).exists():
             raise ValueError("Mixed pilot modes")
     if (first / "adjust-depth").exists():
-        if {first.name, second.name} != {"fixed", "adaptive"}:
-            raise ValueError("Expected fixed and adaptive pilots")
+        if first.name == second.name or not {first.name, second.name} <= {"fixed", "width", "adaptive"}:
+            raise ValueError("Expected two different spacing policies")
         for name in ("current.txt", "world.sdf"):
             a, b = first / name, second / name
             if not a.is_file() or not b.is_file() or not a.stat().st_size or a.read_bytes() != b.read_bytes():
@@ -218,8 +218,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--pair", nargs=2, default=("fixed", "adaptive"))
     args = parser.parse_args()
-    if args.pair[0] != "fixed" or args.pair[1] not in ("adaptive", "depth"):
-        parser.error("Expected --pair fixed adaptive or --pair fixed depth")
+    if tuple(args.pair) not in (("fixed", "adaptive"), ("fixed", "width"), ("width", "adaptive"), ("fixed", "depth")):
+        parser.error("Expected fixed adaptive, fixed width, width adaptive or fixed depth")
     report = json.dumps(compare(**vars(args)), indent=2, allow_nan=False)
     (args.folder / "pilot.json").write_text(report + "\n")
     print(report)

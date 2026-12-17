@@ -1,0 +1,157 @@
+{
+  "assumptions": "5 May MOSAiC timing audit. Run with H pointing to the field replay NPZ.\n\nActive means elapsed time inside the six selected near-20 m intervals, including\nany stationary fixes. Gaps are excluded intervals, not evidence of stops.\nThe constant-speed model follows horizontal polylines with straight, sonar-off\nlinks across gaps. Actual paths across gaps are unknown. No launch or recovery\ntime is added. The full 19380 s window in grid.py is a separate reference.\n",
+  "origin": "2020-05-05T07:35:00",
+  "full_window_s": 19380,
+  "speed_mps": 0.72,
+  "rate_hz": 9.37,
+  "ping_count": 172686,
+  "ping_timing": "End excluded, complete triples only. Active = count / rate. Breaks = elapsed minus active. Endpoint gaps use last ping.",
+  "fixes": {
+    "segments": [
+      {
+        "start_s": 0.0,
+        "last_s": 50.0,
+        "span_s": 50.0,
+        "distance_m": 3.0613444548346056,
+        "preceding_gap_s": 0.0,
+        "preceding_link_m": 0.0
+      },
+      {
+        "start_s": 356.0,
+        "last_s": 18018.0,
+        "span_s": 17662.0,
+        "distance_m": 11880.674905907012,
+        "preceding_gap_s": 306.0,
+        "preceding_link_m": 51.488477351733756
+      },
+      {
+        "start_s": 18085.0,
+        "last_s": 18087.0,
+        "span_s": 2.0,
+        "distance_m": 1.8660457838452063,
+        "preceding_gap_s": 67.0,
+        "preceding_link_m": 49.972607746644584
+      },
+      {
+        "start_s": 18096.0,
+        "last_s": 18305.0,
+        "span_s": 209.0,
+        "distance_m": 95.59185732325767,
+        "preceding_gap_s": 9.0,
+        "preceding_link_m": 7.39681350312417
+      },
+      {
+        "start_s": 18534.0,
+        "last_s": 18676.0,
+        "span_s": 142.0,
+        "distance_m": 86.3444250204183,
+        "preceding_gap_s": 229.0,
+        "preceding_link_m": 36.81939196945002
+      },
+      {
+        "start_s": 18841.0,
+        "last_s": 19206.0,
+        "span_s": 365.0,
+        "distance_m": 139.14914771587263,
+        "preceding_gap_s": 165.0,
+        "preceding_link_m": 32.852583612251856
+      }
+    ],
+    "field_elapsed_s": 19206.0,
+    "field_active_s": 18430,
+    "field_breaks_s": 776.0,
+    "segment_spans_s": 18430.0,
+    "endpoint_gaps_s": 776.0,
+    "survey_m": 12206.68772620524,
+    "links_m": 178.52987418320438,
+    "distance_m": 12385.217600388445,
+    "constant_active_s": 16953.732953062834,
+    "constant_links_s": 247.95815858778388,
+    "constant_elapsed_s": 17201.69111165062,
+    "active_saved_s": 1476.267046937166,
+    "elapsed_saved_s": 2004.3088883493801,
+    "elapsed_saved_pct": 10.43584759111413
+  },
+  "pings": {
+    "segments": [
+      {
+        "start_s": 0.0,
+        "last_s": 49.83991462113127,
+        "span_s": 49.83991462113127,
+        "distance_m": 3.055039169844908,
+        "preceding_gap_s": 0.0,
+        "preceding_link_m": 0.0
+      },
+      {
+        "start_s": 356.0,
+        "last_s": 18017.79295624333,
+        "span_s": 17661.79295624333,
+        "distance_m": 11880.442941381225,
+        "preceding_gap_s": 306.16008537886876,
+        "preceding_link_m": 51.49370140340154
+      },
+      {
+        "start_s": 18085.0,
+        "last_s": 18086.814300960512,
+        "span_s": 1.8143009605119005,
+        "distance_m": 1.6932308764270079,
+        "preceding_gap_s": 67.20704375666901,
+        "preceding_link_m": 50.032466615946824
+      },
+      {
+        "start_s": 18096.0,
+        "last_s": 18304.964781216648,
+        "span_s": 208.96478121664768,
+        "distance_m": 95.56722938888508,
+        "preceding_gap_s": 9.1856990394881,
+        "preceding_link_m": 7.5696122352006725
+      },
+      {
+        "start_s": 18534.0,
+        "last_s": 18675.72892209178,
+        "span_s": 141.728922091781,
+        "distance_m": 86.25377233357133,
+        "preceding_gap_s": 229.03521878335232,
+        "preceding_link_m": 36.84249308947466
+      },
+      {
+        "start_s": 18841.0,
+        "last_s": 19205.887940234792,
+        "span_s": 364.88794023479204,
+        "distance_m": 139.11155687393764,
+        "preceding_gap_s": 165.271077908219,
+        "preceding_link_m": 32.77259068048204
+      }
+    ],
+    "field_elapsed_s": 19205.887940234792,
+    "field_active_s": 18429.669156883672,
+    "field_breaks_s": 776.2187833511198,
+    "segment_spans_s": 18429.028815368194,
+    "endpoint_gaps_s": 776.859124866598,
+    "survey_m": 12206.12377002389,
+    "links_m": 178.71086402450572,
+    "distance_m": 12384.834634048397,
+    "constant_active_s": 16952.94968058874,
+    "constant_links_s": 248.20953336736906,
+    "constant_elapsed_s": 17201.159213956107,
+    "active_saved_s": 1476.719476294933,
+    "elapsed_saved_s": 2004.728726278685,
+    "elapsed_saved_pct": 10.438094466223243
+  },
+  "pings_minus_fixes": {
+    "field_elapsed_s": -0.11205976520795957,
+    "field_active_s": -0.3308431163277419,
+    "field_breaks_s": 0.2187833511197823,
+    "segment_spans_s": -0.9711846318059543,
+    "endpoint_gaps_s": 0.8591248665979947,
+    "survey_m": -0.5639561813495675,
+    "links_m": 0.18098984130134,
+    "distance_m": -0.3829663400483696,
+    "constant_active_s": -0.7832724740947015,
+    "constant_links_s": 0.25137477958517707,
+    "constant_elapsed_s": -0.531897694512736,
+    "active_saved_s": 0.4524293577669596,
+    "elapsed_saved_s": 0.4198379293047765,
+    "elapsed_saved_pct": 0.002246875109111812
+  }
+}

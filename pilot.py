@@ -1,5 +1,8 @@
 """Choose the next May pilot line from the latest complete sonar triplets."""
+import argparse
 import json
+import os
+import socket
 from pathlib import Path
 import time
 
@@ -27,8 +30,9 @@ def next_line(policy, y, width, sigma, matched, center_first=False):
     # Reserve 30% overlap and two estimated standard deviations of lateral
     # uncertainty. The first pass and unregistered lines use the baseline.
     step = 23.
-    if policy == "adaptive" and matched and width is not None:
-        step = np.clip(.70*width - 2*sigma, 18., 40.)
+    if policy in ("width", "adaptive") and matched and width is not None:
+        reserve = 2*sigma if policy == "adaptive" else 0.
+        step = np.clip(.70*width - reserve, 18., 40.)
     if center_first and y < 0:
         return max(-46., y - float(step))
     return min(46., y + float(step))
@@ -36,7 +40,7 @@ def next_line(policy, y, width, sigma, matched, center_first=False):
 
 def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False, center_first=False):
     """Consume estimates only. Ignore newer frames without matching navigation."""
-    if nav.shape[1] != 9 or policy not in ("fixed", "adaptive", "depth"):
+    if nav.shape[1] != 9 or policy not in ("fixed", "width", "adaptive", "depth"):
         raise ValueError("Expected a pilot policy and navigation estimates only")
     n = np.searchsorted(stamps, nav[-1, 0]-.01, side="right") // 3
     if not n or nav[-1, 0] - stamps[3*n-1] > .5:
@@ -63,7 +67,7 @@ def decide(policy, y, nav, stamps, readings, depth=20., adjust_depth=False, cent
     return action
 
 
-if __name__ == "__main__":
+def run_decision():
     start = time.monotonic()
     policy = Path("policy.txt").read_text().strip()
     y, z = np.loadtxt("waypoints.txt")[-1, 1:3]
@@ -78,3 +82,50 @@ if __name__ == "__main__":
         if "next_depth_m" in decision:
             response.append(decision["next_depth_m"])
         print(*response, file=output)
+    return decision
+
+
+def serve(address):
+    """Run the line planner in a second terminal of the same Linux container."""
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(address)
+        try:
+            server.listen(1)
+            print("Pilot ready", Path.cwd(), flush=True)
+            while True:
+                connection, _ = server.accept()
+                with connection:
+                    connection.settimeout(5)
+                    if connection.recv(1024) != os.fsencode(Path.cwd()):
+                        raise RuntimeError("Guide and pilot must use the same survey folder")
+                    action = run_decision()
+                    print(json.dumps(action, allow_nan=False), flush=True)
+                    connection.sendall(b"ok")
+                    if action["next_y_m"] == 99:
+                        return
+        finally:
+            Path(address).unlink(missing_ok=True)
+
+
+def request(address):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(85)
+        client.connect(address)
+        client.sendall(os.fsencode(Path.cwd()))
+        if client.recv(2) != b"ok":
+            raise RuntimeError("External pilot did not complete the decision")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serve", action="store_true", help="wait for Guide requests on ICE_PILOT_SOCKET")
+    args = parser.parse_args()
+    address = os.environ.get("ICE_PILOT_SOCKET")
+    if args.serve:
+        if not address:
+            parser.error("Set ICE_PILOT_SOCKET in both terminals")
+        serve(address)
+    elif address:
+        request(address)
+    else:
+        run_decision()

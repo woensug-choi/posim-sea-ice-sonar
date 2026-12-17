@@ -127,12 +127,12 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         raise ValueError("--edge-probe requires 20200505 --current --compensate-current alone")
     if center_first and not adjust_depth:
         raise ValueError("--center-first requires --adjust-depth")
-    if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "adaptive")
+    if adjust_depth and (date != DATES[1] or pilot not in ("fixed", "width", "adaptive")
                          or check or flight or not from_hole or current is None or not compensate_current):
-        raise ValueError("--adjust-depth requires 20200505 fixed/adaptive --from-hole --current --compensate-current")
-    if from_hole and not adjust_depth and (date != DATES[1] or pilot not in (None, "fixed", "adaptive")
+        raise ValueError("--adjust-depth requires 20200505 fixed/width/adaptive --from-hole --current --compensate-current")
+    if from_hole and not adjust_depth and (date != DATES[1] or pilot not in (None, "fixed", "width", "adaptive")
                       or check or (flight and pilot) or current is not None):
-        raise ValueError("--from-hole requires 20200505 full survey or fixed/adaptive pilot without current")
+        raise ValueError("--from-hole requires 20200505 full survey or fixed/width/adaptive pilot without current")
     if compensate_current and current is None:
         raise ValueError("--compensate-current requires --current")
     if current is not None and not adjust_depth and not edge_probe and (date != "20200505" or flight or
@@ -223,6 +223,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
-    mode.add_argument("--pilot", choices=("fixed", "adaptive", "depth"))
+    mode.add_argument("--pilot", choices=("fixed", "width", "adaptive", "depth"))
     mode.add_argument("--edge-probe", choices=EDGE_BOUNDS)
     scene(**vars(parser.parse_args()))

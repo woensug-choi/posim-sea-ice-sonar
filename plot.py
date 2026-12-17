@@ -20,6 +20,10 @@ BLUE = LinearSegmentedColormap.from_list("draft", [
     "#4969af", "#43509b", "#3a3a76", "#282853", "#151832", "#030711",
 ]).with_extremes(under="#d8d8d8")
 CREDIT = "Field grid adapted from Anhaus et al. (2024)  •  doi.org/10.1594/PANGAEA.971872  •  CC BY 4.0"
+ERROR = LinearSegmentedColormap.from_list("draft_error", [
+    (0., "#120088"), (.25, "#0046ff"), (.4, "#18acff"), (.5, "#f1f3f5"),
+    (.6, "#ff7751"), (.75, "#ff002a"), (1., "#96002d"),
+], N=513).with_extremes(bad="white")
 
 
 def panels(n, title):
@@ -49,6 +53,16 @@ def track(ax, path):
     line.set_path_effects([patheffects.withStroke(linewidth=1.55, foreground="#fff6dc")])
     for i, marker, color in [(0, "o", "#0b8457"), (-1, "s", "#c00045")]:
         ax.scatter(x[i], y[i], s=52, marker=marker, color=color, edgecolor="white", zorder=5)
+
+
+def error_map(ax, x, y, delta, path):
+    ax.grid(False)
+    ax.set_facecolor("white")
+    layer = ax.pcolormesh(x, y, delta, cmap=ERROR, vmin=-.5, vmax=.5, shading="nearest",
+                          alpha=1, antialiased=False)
+    ax.plot(*path.T, color="#162631", lw=.58,
+            path_effects=[patheffects.withStroke(linewidth=1.18, foreground="white")])
+    return layer
 
 
 def comparison(data, results, field, estimate, survey, extended, path, progress="", source=None):
@@ -94,14 +108,11 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
     hatch = np.where(extended, ((row+col) % 16 < 4)*.45 + .12, np.nan)
     middle.imshow(hatch, extent=FIG5_EXTENT, origin="lower", cmap="Greys", vmin=0,
                   vmax=1, interpolation="nearest")
-    right.set_facecolor("#e2e5e9")
-    diff = right.pcolormesh(field["x"], field["y"], estimate-field["draft"],
-                            cmap="RdBu_r", vmin=-.5, vmax=.5)
-    for ax in (middle, right):
-        ax.grid(alpha=.17, linewidth=.45, color="#27354a")
-        track(ax, path)
-        if hole:
-            hole_ring(ax)
+    diff = error_map(right, field["x"], field["y"], estimate-field["draft"], path)
+    middle.grid(alpha=.17, linewidth=.45, color="#27354a")
+    track(middle, path)
+    if hole:
+        hole_ring(middle)
     for layer, x, width, label, ticks, extend in [
         (draft, .10, .454, "Sea-ice draft [m]", np.arange(0, 4.1, .5), "neither"),
         (diff, .703, .255, "Draft error [m]    •    red = deeper", [-.5, -.25, 0, .25, .5], "both"),
@@ -110,7 +121,7 @@ def comparison(data, results, field, estimate, survey, extended, path, progress=
                            orientation="horizontal", ticks=ticks, extend=extend)
         bar.set_label(label, fontsize=10)
     fig.text(.51, .05, "X-position [m]    •    Yellow = field track (grey = low quality)    •    "
-             "Orange = SLAM track    •    Hatching = extended terrain    •    Grey on right = no comparison",
+             "Orange / black = SLAM track    •    Hatching = extended terrain    •    White on right = no comparison",
              ha="center", fontsize=10)
     fig.text(.51, .012, "Anhaus et al.   /   Fig. 5b cropped and overlaid   /   "
              "doi.org/10.1038/s41597-025-05223-1    •    PANGAEA.971872 + 952745    •    "
