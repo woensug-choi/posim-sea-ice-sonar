@@ -1,0 +1,96 @@
+{
+  "fixed": {
+    "overall": {
+      "tiles": 16,
+      "eligible_m2": 14439.471375000003,
+      "gap_m2": 19.39,
+      "gap_fraction": 0.0013428469433840334,
+      "multi_lane_m2": 11811.917249999999,
+      "multi_lane_fraction": 0.8180297563005485
+    },
+    "flat": {
+      "tiles": 0,
+      "eligible_m2": 0.0,
+      "gap_m2": 0.0,
+      "gap_fraction": null,
+      "multi_lane_m2": 0.0,
+      "multi_lane_fraction": null
+    },
+    "mixed": {
+      "tiles": 12,
+      "eligible_m2": 10814.794375000001,
+      "gap_m2": 17.4175,
+      "gap_fraction": 0.0016105253041392197,
+      "multi_lane_m2": 8924.349499999998,
+      "multi_lane_fraction": 0.8251982599530467
+    },
+    "ridge": {
+      "tiles": 4,
+      "eligible_m2": 3624.6769999999997,
+      "gap_m2": 1.9725000000000001,
+      "gap_fraction": 0.0005441864199210027,
+      "multi_lane_m2": 2887.56775,
+      "multi_lane_fraction": 0.7966413972886413
+    },
+    "supplementary_flat_10m": {
+      "tiles": 0,
+      "eligible_m2": 0.0,
+      "gap_m2": 0.0,
+      "gap_fraction": null,
+      "multi_lane_m2": 0.0,
+      "multi_lane_fraction": null
+    },
+    "approach": {
+      "observed_m2": 0.0,
+      "reobserved_m2": 0.0,
+      "lost_without_approach_m2": 0.0
+    }
+  },
+  "adaptive": {
+    "overall": {
+      "tiles": 16,
+      "eligible_m2": 14439.471375000003,
+      "gap_m2": 18.89,
+      "gap_fraction": 0.001308219636953295,
+      "multi_lane_m2": 11812.48225,
+      "multi_lane_fraction": 0.8180688851568153
+    },
+    "flat": {
+      "tiles": 0,
+      "eligible_m2": 0.0,
+      "gap_m2": 0.0,
+      "gap_fraction": null,
+      "multi_lane_m2": 0.0,
+      "multi_lane_fraction": null
+    },
+    "mixed": {
+      "tiles": 12,
+      "eligible_m2": 10814.794375000001,
+      "gap_m2": 16.9175,
+      "gap_fraction": 0.0015642923400473806,
+      "multi_lane_m2": 8923.7945,
+      "multi_lane_fraction": 0.8251469413629049
+    },
+    "ridge": {
+      "tiles": 4,
+      "eligible_m2": 3624.6769999999997,
+      "gap_m2": 1.9725000000000001,
+      "gap_fraction": 0.0005441864199210027,
+      "multi_lane_m2": 2888.68775,
+      "multi_lane_fraction": 0.7969503903382289
+    },
+    "supplementary_flat_10m": {
+      "tiles": 0,
+      "eligible_m2": 0.0,
+      "gap_m2": 0.0,
+      "gap_fraction": null,
+      "multi_lane_m2": 0.0,
+      "multi_lane_fraction": null
+    },
+    "approach": {
+      "observed_m2": 0.0,
+      "reobserved_m2": 0.0,
+      "lost_without_approach_m2": 0.0
+    }
+  }
+}
