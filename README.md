@@ -4,7 +4,7 @@
 
 [발표 PDF 26쪽](presentation/MOSAiC-Fig5b-Film-v3.pdf) · [비교표 CSV](results/fig5b/MOSAiC-Fig5b-Comparison.csv) · [그림과 판정 기준](results/fig5b/README.md) · [참고문헌](presentation/MOSAiC-References.md) · [실험 데이터](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/tag/fig5b-v3)
 
-<!-- media-links -->
+**Dropbox에서 바로 다운로드**  [발표 원본 PPTX · 37.6 MB](https://www.dropbox.com/scl/fi/sju3uoijeew0m8xfbzt1c/MOSAiC-Fig5b-Film-v3.pptx?rlkey=tq6vrlx29zr1zm09a1sibtqdn&dl=1) · [7쪽 상향 소나 영상 · 7.1 MB](https://www.dropbox.com/scl/fi/t1ml2mvospv2v38fz6wss/MOSAiC-Sonar.mp4?rlkey=982i9n4c8mzi50rbwwsbzr8o9&dl=1) · [17쪽 복귀 영상 · 2.6 MB](https://www.dropbox.com/scl/fi/6hw2wec7ovukjolexomen/MOSAiC-Return.mp4?rlkey=v7zc402ulc11f4du2686v4s39&dl=1)
 
 ![발표 15쪽의 세 경로별 90%, 95%, 97% 관측 시간](results/fig5b/figures/time-comparison.png)
 
