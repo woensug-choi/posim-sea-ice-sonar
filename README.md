@@ -193,7 +193,7 @@ python pilot_coverage.py runs/input runs/demo > runs/demo/coverage.json
 
 ### BlueROV2 Heavy 테더 시험
 
-[POSIM 테더 패키지](https://github.com/IOES-Lab/POSIM/pull/89)가 설치된 환경에서 `--tether`에 해빙 예제의 설정 파일을 지정한다. 기존 조사와 비교할 수 있도록 이 옵션을 생략하면 예전과 같이 테더 없이 실행한다. 테더를 사용하면 기본 목표 배율은 실시간 1배다. 성능 시험에서는 `--rtf`로 배율을 지정할 수 있다. 아래 명령은 POSIM 컨테이너에서 2020년 5월 5일 MOSAiC 관측 자료를 준비한 후 실행한다.
+[POSIM 테더 패키지](https://github.com/IOES-Lab/POSIM/pull/89)가 설치된 환경에서 `--tether`에 해빙 예제의 설정 파일을 지정한다. 기존 조사와 비교할 수 있도록 이 옵션을 생략하면 예전과 같이 테더 없이 실행한다. 테더를 사용하면 기본 목표 배율은 실시간 1배다. 설정 파일 옆 `heavy/`의 메시와 재질, 설정 파일의 수중 조명과 시야 감쇠를 함께 불러온다. `ice.sdf.in`만 따로 복사하지 말고 설치 경로를 지정한다. 화면 없이 운동만 기록하는 `--flight`에는 이 렌더링을 적용하지 않는다. 성능 시험에서는 `--rtf`로 배율을 지정할 수 있다. 아래 명령은 POSIM 컨테이너에서 2020년 5월 5일 MOSAiC 관측 자료를 준비한 후 실행한다.
 
 ```bash
 source /opt/posim_ws/install/setup.bash
@@ -210,7 +210,7 @@ template="$(ros2 pkg prefix --share posim_gz_tether)/examples/ice_survey/ice.sdf
 
 `cable.csv`에 장력과 길이, 비틀림을 기록하고 `cable.csv.nodes`에 각 시점의 줄 좌표를 기록한다. 수심까지 고려하면 반경 300 m인 전체 조사 경로는 이 릴의 한계를 넘는다. 짧은 구간에서 시험한다.
 
-기존 연구용 해빙 타일은 소나 영상에만 쓰인다. 해빙과 테더의 접촉은 [POSIM 해빙 데모](https://github.com/IOES-Lab/POSIM/tree/feature/rov-tether-winch/gazebo/posim_gz_tether/examples/ice_survey)에서 확인한다. 데모에서는 [MOSAiC 해빙 관측자료](https://doi.org/10.1594/PANGAEA.971872)의 53 × 43개 관측점으로 시각화와 충돌에 같은 표면을 사용한다. 데모의 ROV는 12 m 전진한 뒤 정지하고 후진한다. 이어서 선회하고 새 방향으로 전진한다. 이 시연은 SLAM 정확도 평가와 분리했다.
+기존 연구용 해빙 타일은 소나 영상에만 쓰인다. 해빙과 테더의 접촉은 [POSIM 해빙 데모](https://github.com/IOES-Lab/POSIM/tree/feature/rov-tether-winch/gazebo/posim_gz_tether/examples/ice_survey)에서 확인한다. 데모에서는 [MOSAiC 해빙 관측자료](https://doi.org/10.1594/PANGAEA.971872)의 2020년 5월 5일 격자에서 잘라낸 99 × 99개 관측점으로 시각화와 충돌에 같은 표면을 사용한다. 데모의 ROV는 12 m 전진한 뒤 정지하고 후진한다. 이어서 기수를 유지한 채 다시 전진하면서 수심 5.45 m에서 3.85 m까지 올라가 해빙 밑면에 접근한다. 이 시연은 SLAM 정확도 평가와 분리했다.
 
 ## 4. 저장한 결과로 발표 그림 다시 그리기
 
