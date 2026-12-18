@@ -103,6 +103,8 @@ class TetherSurvey(unittest.TestCase):
             np.testing.assert_allclose(pose[:3], [0, 0, -2.02])
             np.testing.assert_allclose(anchor, [0, 0, -2.42])
             self.assertEqual(world.find(".//mesh") is None, name == "flight")
+            if name == "check":
+                self.assertIsNotNone(world.find(".//model[@name='floe']//visual/material/diffuse"))
 
     def test_off_grid_hole_uses_mesh_diagonal(self):
         draft = np.array([[1., 3.], [5., 9.]])

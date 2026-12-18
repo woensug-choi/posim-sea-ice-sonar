@@ -73,8 +73,9 @@ def capture(folder, output, time, clear=False):
     (output / "floe.mtl").write_text("newmtl ice\nKa 0.12 0.29 0.38\nKd 0.5 0.8 0.95\nKs 0 0 0\n")
     for visual in world.find("model[@name='floe']").iter("visual"):
         visual.find(".//uri").text = shaded_mesh(folder / visual.findtext(".//uri"), output)
-        visual.append(ET.fromstring("""<material><ambient>0.22 0.51 0.61 1</ambient>
-            <diffuse>0.57 0.90 0.98 1</diffuse></material>"""))
+        if visual.find("material") is None:
+            visual.append(ET.fromstring("""<material><ambient>0.22 0.51 0.61 1</ambient>
+                <diffuse>0.57 0.90 0.98 1</diffuse></material>"""))
     if water is None:
         for name, direction, color in [("ice", "0.7 -0.4 0.4", "0.52 0.68 0.81"),
                                        ("key", "-0.4 0.6 -0.9", "1 1 1")]:

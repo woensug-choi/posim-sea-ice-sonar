@@ -281,6 +281,12 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         plate(link)
     else:
         mesh(link, folder, x, y, z)
+        if tether is not None:
+            # Research tiles have no UVs. Their extent differs from the POSIM crop.
+            for visual in link.findall("visual"):
+                visual.append(ET.fromstring("""<material>
+                    <ambient>.12 .29 .38 1</ambient><diffuse>.50 .80 .95 1</diffuse>
+                    <specular>0 0 0 1</specular></material>"""))
     ET.ElementTree(root).write(folder / "world.sdf")
 
 
