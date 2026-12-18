@@ -30,19 +30,26 @@ def waypoints(date, check=False):
     return np.array(rows)
 
 
-def heavy(sdf, start, speed, ray_skips=1):
+def heavy(sdf, start, speed, ray_skips=1, camera=False):
     model = ET.parse(sdf).getroot().find("model")
     model.find("pose").text = " ".join(map(str, start[:3])) + " 0 0 0"
-    # Direct thrust commands replace the competing SITL bridge. Remove unused
-    # payloads and publishers to keep the experiment independent of GPS and RGB.
+    # Direct thrust commands replace the competing SITL bridge.
+    base = model.find("link[@name='base_link']")
+    base.remove(base.find("sensor"))
+    if camera:
+        # Gazebo 10 needs a rendering sensor to initialize the underwater scene
+        # when the custom sonar is the only other sensor. Keep the original RGB
+        # view on the base without adding mass or feeding it into navigation.
+        rgb = model.find("link[@name='camera_link']/sensor")
+        ET.SubElement(rgb, "pose").text = model.findtext("link[@name='camera_mount_link']/pose")
+        rgb.find("always_on").text = "true"
+        base.append(rgb)
     for name in ("ArduPilotPlugin", "posim::Gnss", "gz::sim::systems::OdometryPublisher",
                  "gz::sim::systems::JointStatePublisher", "gz::sim::systems::Imu"):
         model.remove(model.find(f"plugin[@name='{name}']"))
     for item in ("gnss", "camera", "camera_mount"):
         for tag in ("link", "joint"):
             model.remove(model.find(f"{tag}[@name='{item}_{tag}']"))
-    base = model.find("link[@name='base_link']")
-    base.remove(base.find("sensor"))
     link = model.find("link[@name='sonar_link']")
     link.find("pose").text = f"0 0 {MOUNT} 0 {-np.pi/2} 0"
     # In this orientation mesh X points up. Fit the stem inside the central
@@ -258,7 +265,8 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
       <model name="floe"><static>true</static><link name="ice"/></model>
     </world></sdf>""")
     world = root.find("world")
-    robot = heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips)
+    robot = heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips,
+                  camera=tether is not None and not flight)
     world.append(robot)
     link = world.find("model/link")
     if tether is not None and rtf is None:
