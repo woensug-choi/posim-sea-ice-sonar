@@ -40,13 +40,17 @@ def capture(folder, output, time, clear=False):
     ET.SubElement(rov, "static").text = "true"
     for plugin in list(rov.findall("plugin")):
         rov.remove(plugin)
+    water = world.find("plugin[@name='posim::Underwater']")
     for plugin in list(world.findall("plugin")):
         if plugin.get("name") not in ("gz::sim::systems::Sensors", "gz::sim::systems::Physics"):
             world.remove(plugin)
-    scene = world.find("scene")
-    ET.SubElement(scene, "background").text = "0.025 0.14 0.21 1"
-    ET.SubElement(scene, "ambient").text = "0.20 0.27 0.34 1"
-    if not clear:
+    if water is None:
+        scene = world.find("scene")
+        ET.SubElement(scene, "background").text = "0.025 0.14 0.21 1"
+        ET.SubElement(scene, "ambient").text = "0.20 0.27 0.34 1"
+    if not clear and water is not None:
+        world.append(water)
+    elif not clear:
         # POSIM 1.2.0 settings 6–10 are haze, absorption, sun fading, caustics and specks.
         world.append(ET.fromstring(f"""<plugin name="posim::Underwater"
             filename="/opt/posim_ws/install/lib/posim_underwater.so">
@@ -71,11 +75,12 @@ def capture(folder, output, time, clear=False):
         visual.find(".//uri").text = shaded_mesh(folder / visual.findtext(".//uri"), output)
         visual.append(ET.fromstring("""<material><ambient>0.22 0.51 0.61 1</ambient>
             <diffuse>0.57 0.90 0.98 1</diffuse></material>"""))
-    for name, direction, color in [("ice", "0.7 -0.4 0.4", "0.52 0.68 0.81"),
-                                   ("key", "-0.4 0.6 -0.9", "1 1 1")]:
-        world.append(ET.fromstring(f"""<light type="directional" name="{name}">
-          <direction>{direction}</direction><diffuse>{color} 1</diffuse>
-          <specular>0.2 0.2 0.2 1</specular><cast_shadows>false</cast_shadows></light>"""))
+    if water is None:
+        for name, direction, color in [("ice", "0.7 -0.4 0.4", "0.52 0.68 0.81"),
+                                       ("key", "-0.4 0.6 -0.9", "1 1 1")]:
+            world.append(ET.fromstring(f"""<light type="directional" name="{name}">
+              <direction>{direction}</direction><diffuse>{color} 1</diffuse>
+              <specular>0.2 0.2 0.2 1</specular><cast_shadows>false</cast_shadows></light>"""))
     for name, dx, dy, dz, pitch, fov in [
             ("floe", .83, -.86, -.18, -.36, 1.23),
             ("survey", .86, -.59, .05, -.175, 1.23),

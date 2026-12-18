@@ -1,5 +1,6 @@
 """Build an upward-looking POSIM Heavy and a floe-fixed survey in Gazebo."""
 import argparse
+import os
 import shutil
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -83,9 +84,8 @@ def hole_draft(x, y, draft):
     return d * (u+v-1) + b * (1-v) + c * (1-u)
 
 
-def attach_tether(model, path, template, draft):
+def attach_tether(model, path, sdf, draft):
     """Translate the POSIM winch and its line outlet together to the hole."""
-    sdf = ET.parse(template)
     guide = sdf.find(".//model[@name='guide']")
     cable = sdf.find(".//plugin[@name='posim::TetherSystem']")
     if guide is None or cable is None:
@@ -112,6 +112,35 @@ def attach_tether(model, path, template, draft):
     cable.remove(cable.find("mesh_model"))
     model.append(cable)
     return guide
+
+
+def tether_view(world, model, template, assets, start):
+    """Use the installed POSIM survey's body, sonar finish and underwater lighting."""
+    visuals = assets / "visuals.xml"
+    if not visuals.is_file():
+        raise ValueError("Use the installed ice_survey template alongside its heavy/ assets.")
+    appearance = ET.parse(visuals)
+    for item in appearance.findall(".//uri") + appearance.findall(".//albedo_map"):
+        item.text = str((assets / item.text).resolve(strict=True))
+    base = model.find("link[@name='base_link']")
+    base.remove(base.find("visual[@name='base_link_visual']"))
+    base.extend(appearance.find("body"))
+    model.find("link[@name='sonar_link']/visual").append(appearance.find("sonar/material"))
+
+    world.remove(world.find("scene"))
+    for node in template:
+        if node.tag in ("scene", "light", "gui", "{http://gazebosim.org}policies"):
+            world.append(node)
+        elif node.tag == "plugin" and node.get("name") in (
+                "gz::sim::systems::SceneBroadcaster", "gz::sim::systems::UserCommands",
+                "posim::Underwater"):
+            world.append(node)
+    water = world.find("plugin[@name='posim::Underwater']")
+    water.set("filename", os.getenv("POSIM_UNDERWATER_PLUGIN", water.get("filename")))
+    # The research survey starts at a different position from the short POSIM demo.
+    x, y, z = start[:3]
+    camera = world.find("gui/plugin[@filename='MinimalScene']/camera_pose")
+    camera.text = f"{x-1.2} {y-1.5} {z-.4} 0 -.20 .896"
 
 
 def plate(link):
@@ -238,7 +267,10 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
             z = np.where(inside, np.maximum(z, 1.), 0.)
     if tether is not None:
         draft = 2. if date == "plate" else hole_draft(x, y, z)
-        world.append(attach_tether(robot, path, tether, draft))
+        template = ET.parse(tether).find("world")
+        world.append(attach_tether(robot, path, template, draft))
+        if not flight:
+            tether_view(world, robot, template, Path(tether).parent / "heavy", path[0])
     if flight:
         # Record the physics and navigation only. The offline renderer applies
         # this same extrinsic to the simulated poses at the field ping rate.

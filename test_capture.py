@@ -39,3 +39,17 @@ class CaptureTest(unittest.TestCase):
                 pose = f"model[@name='camera_{name}']/pose"
                 self.assertIsNotNone(wet.findtext(pose))
                 self.assertEqual(wet.findtext(pose), dry.findtext(pose))
+            # A tethered world has its own lights and POSIM appearance settings.
+            source = ET.parse(folder / "world.sdf")
+            world = source.find("world")
+            ET.SubElement(world.find("scene"), "ambient").text = ".2 .3 .4 1"
+            ET.SubElement(world, "light", name="survey")
+            world.append(ET.fromstring("""<plugin name="posim::Underwater" filename="custom">
+                <session_nonce>survey</session_nonce></plugin>"""))
+            source.write(folder / "world.sdf")
+            capture(folder, folder / "survey", 1)
+            view = ET.parse(folder / "survey/view.sdf").find("world")
+            self.assertEqual(view.findtext("plugin/session_nonce"), "survey")
+            self.assertEqual(len(view.findall("light")), 1)
+            self.assertEqual(len(view.findall("scene/ambient")), 1)
+            self.assertEqual(view.findtext("scene/ambient"), ".2 .3 .4 1")

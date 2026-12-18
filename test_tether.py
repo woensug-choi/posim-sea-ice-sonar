@@ -16,8 +16,23 @@ class TetherSurvey(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        assets = self.root / "heavy"
+        assets.mkdir()
+        (assets / "body.obj").touch()
+        (assets / "jacket.png").touch()
+        (assets / "visuals.xml").write_text("""<appearance>
+            <body><visual name="body"><geometry><mesh><uri>body.obj</uri></mesh></geometry>
+            <material><pbr><metal><albedo_map>jacket.png</albedo_map></metal></pbr></material>
+            </visual></body>
+            <sonar><material><diffuse>.03 .04 .05 1</diffuse></material></sonar>
+            </appearance>""")
         self.template = self.root / "ice.sdf.in"
         self.template.write_text("""<sdf><world>
+            <scene><ambient>.2 .3 .4 1</ambient></scene>
+            <light name="key"/>
+            <plugin name="posim::Underwater" filename="posim_underwater"/>
+            <gui><plugin filename="MinimalScene"><camera_pose/></plugin>
+                <plugin filename="posim_underwater_gui"/></gui>
             <model name="guide"><pose>-7 0 -1.57 0 0 0</pose></model>
             <model name="survey_systems"><plugin name="posim::TetherSystem" filename="TetherSystem">
             <anchor>-7 0 -1.87</anchor><attachment>-.25 0 .155</attachment>
@@ -30,7 +45,10 @@ class TetherSurvey(unittest.TestCase):
 
     def build(self, name, date="plate", **options):
         folder = self.root / name
-        with patch("scene.heavy", return_value=ET.Element("model")):
+        robot = ET.fromstring("""<model name="bluerov2_heavy_multibeam_sonar">
+            <link name="base_link"><visual name="base_link_visual"/></link>
+            <link name="sonar_link"><visual/></link></model>""")
+        with patch("scene.heavy", return_value=robot):
             scene(None, date, folder, self.root, **options)
         return ET.parse(folder / "world.sdf")
 
@@ -50,6 +68,22 @@ class TetherSurvey(unittest.TestCase):
         original = ET.parse(self.template).find(self.query)
         for key in ("visual_brightness", "spacing", "diameter", "mass_per_m", "payout_on", "payout_off", "reel_mass"):
             self.assertEqual(winch.findtext(key), original.findtext(key))
+
+    def test_tether_view_uses_installed_materials_and_lighting(self):
+        plain = self.build("plain")
+        self.assertIsNone(plain.find(".//plugin[@name='posim::Underwater']"))
+        self.assertIsNotNone(plain.find(".//visual[@name='base_link_visual']"))
+        wet = self.build("wet", tether=self.template)
+        self.assertIsNone(wet.find(".//visual[@name='base_link_visual']"))
+        for tag, name in (("uri", "body.obj"), ("albedo_map", "jacket.png")):
+            value = wet.findtext(f".//visual[@name='body']//{tag}")
+            self.assertEqual(Path(value), (self.root / "heavy" / name).resolve())
+        self.assertEqual(wet.findtext(".//link[@name='sonar_link']/visual/material/diffuse"),
+                         ".03 .04 .05 1")
+        self.assertIsNotNone(wet.find("world/plugin[@name='posim::Underwater']"))
+        self.assertIsNotNone(wet.find("world/gui/plugin[@filename='posim_underwater_gui']"))
+        self.assertEqual(wet.findtext("world/scene/ambient"), ".2 .3 .4 1")
+        self.assertEqual(len(wet.findall("world/light")), 1)
 
     def test_local_draft_and_flight_without_mesh(self):
         axis = np.array([-1., 0., 1.])
