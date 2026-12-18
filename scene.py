@@ -72,6 +72,48 @@ def heavy(sdf, start, speed, ray_skips=1):
     return model
 
 
+def hole_draft(x, y, draft):
+    """Interpolate at (0, 0) on the same two triangles used by mesh()."""
+    i, j = (max(0, np.searchsorted(axis, 0.) - 1) for axis in (x, y))
+    u = -x[i] / (x[i+1] - x[i])
+    v = -y[j] / (y[j+1] - y[j])
+    (a, b), (c, d) = draft[j:j+2, i:i+2]
+    if u + v <= 1:
+        return a * (1-u-v) + b * u + c * v
+    return d * (u+v-1) + b * (1-v) + c * (1-u)
+
+
+def attach_tether(model, path, template, draft):
+    """Translate the POSIM winch and its line outlet together to the hole."""
+    sdf = ET.parse(template)
+    guide = sdf.find(".//model[@name='guide']")
+    cable = sdf.find(".//plugin[@name='posim::TetherSystem']")
+    if guide is None or cable is None:
+        raise ValueError("Expected the POSIM ice_survey tether template")
+    mount = np.fromstring(guide.findtext("pose"), sep=" ")
+    anchor = np.fromstring(cable.findtext("anchor"), sep=" ")
+    if anchor[2] >= mount[2]:
+        raise ValueError("Use an updated ice_survey template with the outlet below the ice mount.")
+    shift = np.array([0., 0., -draft]) - mount[:3]
+    mount[:3] += shift
+    anchor += shift
+    guide.find("pose").text = " ".join(map(str, mount))
+    offset = np.fromstring(cable.findtext("attachment"), sep=" ")
+    limit = float(cable.findtext("max_length"))
+    # The guide starts below the deployment hole. Keep enough line for the
+    # stern at yaw zero, including when a short check starts away from the hole.
+    span = np.linalg.norm(path[0, :3] + offset - anchor)
+    if span > limit or np.any(np.linalg.norm(path[:, :3] - anchor, axis=1) > limit):
+        raise ValueError("Survey exceeds tether reach. Use a shorter route such as --check.")
+    cable.find("anchor").text = " ".join(map(str, anchor))
+    cable.find("initial_length").text = str(max(span + .05, float(cable.findtext("min_length"))))
+    # Research tiles only have visuals for the sonar. The separate POSIM
+    # ice_survey world supplies the collision mesh for ice contact experiments.
+    cable.remove(cable.find("mesh_model"))
+    model.append(cable)
+    return guide
+
+
 def plate(link):
     # Draft 2 m with a 2 m deeper rectangle on port, clear of the center ray.
     for name, pose, size in [("flat", "0 0 -1.5", "100 100 1"),
@@ -118,7 +160,7 @@ def mesh(link, folder, x, y, draft):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False, adjust_depth=False,
-          center_first=False, rtf=None, edge_probe=None, decision_m=None):
+          center_first=False, rtf=None, edge_probe=None, decision_m=None, tether=None):
     if decision_m is not None and (edge_probe != "near" or decision_m not in (1, 4)):
         raise ValueError("--decision-m requires the short near probe")
     if edge_probe is not None and (edge_probe not in EDGE_BOUNDS or date != DATES[1]
@@ -177,19 +219,14 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
       <model name="floe"><static>true</static><link name="ice"/></model>
     </world></sdf>""")
     world = root.find("world")
-    world.append(heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips))
+    robot = heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips)
+    world.append(robot)
     link = world.find("model/link")
+    if tether is not None and rtf is None:
+        rtf = 1
     if rtf is not None or date == "plate" or check or pilot or edge_probe:
         world.find("physics/real_time_factor").text = str(2 if rtf is None else rtf)
-    if flight:
-        # Record the physics and navigation only. The offline renderer applies
-        # this same extrinsic to the simulated poses at the field ping rate.
-        for name in ("Cloud", "custom::MultibeamSonarSystem", "gz::sim::systems::Sensors"):
-            world.remove(world.find(f"plugin[@name='{name}']"))
-        world.remove(world.find("model[@name='floe']"))
-    elif date == "plate":
-        plate(link)
-    else:
+    if date != "plate" and (not flight or tether is not None):
         x, y, z = grid(data, date)
         if check or pilot or edge_probe:
             # The pilot covers [-60,60] on each axis with a full range of padding.
@@ -199,6 +236,18 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
             xmin, xmax, ymin, ymax = EDGE_BOUNDS[edge_probe]
             inside = np.outer((y >= ymin) & (y <= ymax), (x >= xmin) & (x <= xmax))
             z = np.where(inside, np.maximum(z, 1.), 0.)
+    if tether is not None:
+        draft = 2. if date == "plate" else hole_draft(x, y, z)
+        world.append(attach_tether(robot, path, tether, draft))
+    if flight:
+        # Record the physics and navigation only. The offline renderer applies
+        # this same extrinsic to the simulated poses at the field ping rate.
+        for name in ("Cloud", "custom::MultibeamSonarSystem", "gz::sim::systems::Sensors"):
+            world.remove(world.find(f"plugin[@name='{name}']"))
+        world.remove(world.find("model[@name='floe']"))
+    elif date == "plate":
+        plate(link)
+    else:
         mesh(link, folder, x, y, z)
     ET.ElementTree(root).write(folder / "world.sdf")
 
@@ -208,13 +257,15 @@ if __name__ == "__main__":
     parser.add_argument("sdf", type=Path)
     parser.add_argument("date", choices=(*DATES, "plate"))
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--tether", type=Path, metavar="ICE_SDF",
+                        help="Use the installed POSIM ice_survey/ice.sdf.in winch on short routes.")
     parser.add_argument("--data", type=Path, default=Path("data"))
     # POSIM 1.2.0 normalizes zero to stride one in MultibeamSonarSensor.
     parser.add_argument("--ray-skips", type=int, default=1, choices=(0, 1))
     parser.add_argument("--from-hole", action="store_true")
     parser.add_argument("--adjust-depth", action="store_true")
     parser.add_argument("--center-first", action="store_true")
-    parser.add_argument("--rtf", type=int, choices=(0, 2, 4),
+    parser.add_argument("--rtf", type=int, choices=(0, 1, 2, 4),
                         help="Simulation rate target. 0 runs without throttling.")
     parser.add_argument("--current", type=Path)
     parser.add_argument("--compensate-current", action="store_true")
