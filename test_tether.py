@@ -105,6 +105,9 @@ class TetherSurvey(unittest.TestCase):
             self.assertEqual(world.find(".//mesh") is None, name == "flight")
             if name == "check":
                 self.assertIsNotNone(world.find(".//model[@name='floe']//visual/material/diffuse"))
+                tile = (self.root / name / "ice_0_0.obj").read_text()
+                self.assertEqual(tile.count("vn "), 9)
+                self.assertIn("f 1//1 4//4 2//2", tile)
 
     def test_off_grid_hole_uses_mesh_diagonal(self):
         draft = np.array([[1., 3.], [5., 9.]])

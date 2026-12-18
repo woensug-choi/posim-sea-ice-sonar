@@ -169,7 +169,12 @@ def grid(data, date):
     return x, y, z[tuple(nearest)]
 
 
-def mesh(link, folder, x, y, draft):
+def mesh(link, folder, x, y, draft, shade=False):
+    if shade:
+        # Differentiate across tile boundaries so the lighting has no seams.
+        dy, dx = np.gradient(-draft, y, x)
+        normals = np.stack([dx, dy, -np.ones_like(dx)], axis=2)
+        normals /= np.linalg.norm(normals, axis=2, keepdims=True)
     # Downward normals. Tile the mesh so the renderer can cull distant triangles.
     for j in range(0, len(y)-1, 100):
         for i in range(0, len(x)-1, 100):
@@ -181,8 +186,13 @@ def mesh(link, folder, x, y, draft):
             k = np.arange(xx.size).reshape(xx.shape)[:-1, :-1].ravel()+1
             with (folder / (name + ".obj")).open("w") as f:
                 np.savetxt(f, coords.reshape(-1, 3), "v %.3f %.3f %.3f")
-                np.savetxt(f, np.column_stack([k, k+n, k+1, k+n, k+n+1, k+1]),
-                           "f %d %d %d\nf %d %d %d")
+                faces = np.column_stack([k, k+n, k+1, k+n, k+n+1, k+1]).reshape(-1, 3)
+                if shade:
+                    tile = normals[j:j+101, i:i+101].reshape(-1, 3)
+                    np.savetxt(f, tile, "vn %.6f %.6f %.6f")
+                    np.savetxt(f, np.repeat(faces, 2, axis=1), "f %d//%d %d//%d %d//%d")
+                else:
+                    np.savetxt(f, faces, "f %d %d %d")
             link.append(ET.fromstring(f"""<visual name="{name}">
                 <geometry><mesh><uri>{name}.obj</uri></mesh></geometry></visual>"""))
 
@@ -280,7 +290,7 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
     elif date == "plate":
         plate(link)
     else:
-        mesh(link, folder, x, y, z)
+        mesh(link, folder, x, y, z, shade=tether is not None)
         if tether is not None:
             # Research tiles have no UVs. Their extent differs from the POSIM crop.
             for visual in link.findall("visual"):
