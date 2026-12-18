@@ -48,8 +48,10 @@ class TetherSurvey(unittest.TestCase):
         robot = ET.fromstring("""<model name="bluerov2_heavy_multibeam_sonar">
             <link name="base_link"><visual name="base_link_visual"/></link>
             <link name="sonar_link"><visual/></link></model>""")
-        with patch("scene.heavy", return_value=robot):
+        with patch("scene.heavy", return_value=robot) as heavy:
             scene(None, date, folder, self.root, **options)
+            live = options.get("tether") is not None and not options.get("flight", False)
+            self.assertEqual(heavy.call_args.kwargs["camera"], live)
         return ET.parse(folder / "world.sdf")
 
     def test_plain_and_tethered_plate(self):

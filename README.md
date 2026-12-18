@@ -210,7 +210,15 @@ template="$(ros2 pkg prefix --share posim_gz_tether)/examples/ice_survey/ice.sdf
 
 `cable.csv`에 장력과 길이, 비틀림을 기록하고 `cable.csv.nodes`에 각 시점의 줄 좌표를 기록한다. 수심까지 고려하면 반경 300 m인 전체 조사 경로는 이 릴의 한계를 넘는다. 짧은 구간에서 시험한다.
 
-기존 연구용 해빙 타일은 소나 영상에만 쓰인다. 해빙과 테더의 접촉은 [POSIM 해빙 데모](https://github.com/IOES-Lab/POSIM/tree/feature/rov-tether-winch/gazebo/posim_gz_tether/examples/ice_survey)에서 확인한다. 데모에서는 [MOSAiC 해빙 관측자료](https://doi.org/10.1594/PANGAEA.971872)의 2020년 5월 5일 격자에서 잘라낸 99 × 99개 관측점으로 시각화와 충돌에 같은 표면을 사용한다. 데모의 ROV는 12 m 전진한 뒤 정지하고 후진한다. 이어서 기수를 유지한 채 다시 전진하면서 수심 5.45 m에서 3.85 m까지 올라가 해빙 밑면에 접근한다. 이 시연은 SLAM 정확도 평가와 분리했다.
+테더 모드에서는 Gazebo가 전방 RGB 카메라를 사용해 수중 장면을 초기화한다. 항법에는 이 영상을 쓰지 않는다. 위 명령은 화면 없이 실행한다. GUI를 지원하는 POSIM 환경에서 기체와 줄을 보려면 저장소 루트에서 별도 폴더에 같은 시험을 생성한다.
+
+```bash
+source ./posim_env.bash
+python3 scene.py "$sdf" 20200505 runs/tether-view --check --tether "$template"
+(cd runs/tether-view && gz sim -r world.sdf)
+```
+
+연구용 해빙 타일은 소나와 화면에 쓰이며 테더와 충돌하지 않는다. 해빙과 테더의 접촉은 [POSIM 해빙 데모](https://github.com/IOES-Lab/POSIM/tree/feature/rov-tether-winch/gazebo/posim_gz_tether/examples/ice_survey)에서 확인한다. 데모에서는 [MOSAiC 해빙 관측자료](https://doi.org/10.1594/PANGAEA.971872)의 2020년 5월 5일 격자에서 잘라낸 99 × 99개 관측점으로 시각화와 충돌에 같은 표면을 사용한다. 데모의 ROV는 12 m 전진한 뒤 정지하고 후진한다. 이어서 기수를 유지한 채 다시 전진하면서 수심 5.45 m에서 3.85 m까지 올라가 해빙 밑면에 접근한다. 이 시연은 SLAM 정확도 평가와 분리했다.
 
 ## 4. 저장한 결과로 발표 그림 다시 그리기
 

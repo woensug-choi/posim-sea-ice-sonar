@@ -44,6 +44,8 @@ class CaptureTest(unittest.TestCase):
             world = source.find("world")
             ET.SubElement(world.find("scene"), "ambient").text = ".2 .3 .4 1"
             ET.SubElement(world, "light", name="survey")
+            tile = world.find("model[@name='floe']//visual")
+            tile.append(ET.fromstring("<material><diffuse>.50 .80 .95 1</diffuse></material>"))
             world.append(ET.fromstring("""<plugin name="posim::Underwater" filename="custom">
                 <session_nonce>survey</session_nonce></plugin>"""))
             source.write(folder / "world.sdf")
@@ -51,5 +53,9 @@ class CaptureTest(unittest.TestCase):
             view = ET.parse(folder / "survey/view.sdf").find("world")
             self.assertEqual(view.findtext("plugin/session_nonce"), "survey")
             self.assertEqual(len(view.findall("light")), 1)
+            tile = view.find("model[@name='floe']//visual")
+            self.assertEqual(len(tile.findall("material")), 1)
+            self.assertEqual(tile.findtext("material/diffuse"), ".50 .80 .95 1")
+            self.assertEqual(Path(tile.findtext(".//uri")), (folder / "ice.obj").resolve())
             self.assertEqual(len(view.findall("scene/ambient")), 1)
             self.assertEqual(view.findtext("scene/ambient"), ".2 .3 .4 1")
