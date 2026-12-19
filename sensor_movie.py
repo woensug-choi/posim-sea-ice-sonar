@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from sonar import native, rays
+
 NS = 1_000_000_000
 FPS = 24
 SPEED = 3
@@ -50,7 +52,20 @@ def font(size, bold):
     return ImageFont.truetype(f"NotoSansCJK-{weight}.ttc", size, index=1)
 
 
-def render(paths, bounds, track, center, scale, t):
+def observations(nav_times, poses, times, ranges, ticks):
+    stamps = np.rint(times * NS).astype(np.int64)
+    last = synchronize(stamps, ticks, "cloud")
+    section = slice(last[0], last[-1] + 1)
+    rows = synchronize(nav_times, stamps[section], "cloud pose")
+    origins, directions = rays(poses[rows])
+    distances = ranges[section]
+    ping, beam = np.nonzero(np.isfinite(distances))
+    hits = origins[ping, :2] + directions[ping, beam, :2] * distances[ping, beam, None]
+    counts = np.searchsorted(ping, last - last[0], side="right")
+    return hits, counts, ranges[last, 239:241]
+
+
+def render(paths, bounds, track, center, scale, t, hits, beams):
     canvas = Image.new("RGB", (1920, 768), "#061e2c")
     draw = ImageDraw.Draw(canvas)
 
@@ -67,21 +82,29 @@ def render(paths, bounds, track, center, scale, t):
             fitted = ImageOps.pad(source, (w, h), color="black")
             canvas.paste(fitted, (x, y))
     label(982, 30, "상향 소나", 32, bold=True)
+    valid = beams[np.isfinite(beams)]
+    distance = f"{valid.mean():.1f} m" if valid.size else "미수신"
+    label(1440, 30, f"중앙 빔 거리  {distance}", 26, AQUA, "mm")
     label(1898, 30, "상대 반사 강도", 25, MUTED, "rm")
     label(982, 385, "기체 카메라", 29, bold=True)
     label(1452, 385, "추정 경로", 29, bold=True)
-    label(1898, 385, "평면도", 23, MUTED, "rm")
+    label(1898, 385, "파란색은 관측점", 23, "#76bbff", "rm")
     for y in (360, 684):
         draw.line((980, y, 1900, y), "#335361", 2)
 
     # Same pixels per metre in X and Y, fixed throughout the segment.
-    draw.rectangle((1452, 415, 1900, 667), "#0b293a")
-    label(1465, 439, "↑ Y", 22, MUTED)
-    label(1886, 642, "X →", 22, MUTED, "rm")
+    def project(xy):
+        return (center - xy)[:, ::-1] * scale + [224, 117]
+
+    panel = np.full((252, 448, 3), [11, 41, 58], dtype=np.uint8)
+    u, v = np.rint(project(hits)).astype(int).T
+    panel[v, u] = [44, 137, 230]
+    canvas.paste(Image.fromarray(panel), (1452, 415))
+    label(1465, 646, "← Y     ↑ X", 22, MUTED)
     bar = next(m for m in (100, 50, 20, 10, 5, 2, 1, .5, .2, .1) if scale * m <= 125)
-    draw.line((1466, 651, 1466 + scale * bar, 651), MUTED, 3)
-    label(1466, 630, f"{bar} m", 21, MUTED)
-    pixels = (track[:, :2] - center) * [scale, -scale] + [1676, 537]
+    draw.line((1886 - scale * bar, 646, 1886, 646), MUTED, 3)
+    label(1872 - scale * bar, 646, f"{bar} m", 21, MUTED, "rm")
+    pixels = project(track[:, :2]) + [1452, 415]
     draw.line([tuple(p) for p in pixels], AQUA, 5)
     x, y = pixels[-1]
     draw.ellipse((x - 8, y - 8, x + 8, y + 8), "#ffd15e")
@@ -96,13 +119,17 @@ def compose(folder, start, seconds, output, preview):
     ticks = round(start * NS) + np.arange(0, round(seconds * NS), NS * SPEED // FPS)
     if not len(ticks):
         raise ValueError("Duration must be positive")
-    nav = np.loadtxt(folder / "nav.txt", usecols=(0, 1, 2, 3), ndmin=2)
+    nav = np.loadtxt(folder / "nav.txt", usecols=range(7), ndmin=2)
     if not np.isfinite(nav).all():
         raise ValueError("Invalid navigation estimate")
-    indices = synchronize(np.rint(nav[:, 0] * NS).astype(np.int64), ticks, "nav")
-    track = nav[indices[0]:indices[-1] + 1, 1:]
-    center = (track.min(axis=0) + track.max(axis=0))[:2] / 2
-    scale = min(400 / max(1, np.ptp(track[:, 0])), 140 / max(1, np.ptp(track[:, 1])))
+    nav_times = np.rint(nav[:, 0] * NS).astype(np.int64)
+    indices = synchronize(nav_times, ticks, "nav")
+    track = nav[indices[0]:indices[-1] + 1, 1:4]
+    hits, counts, beams = observations(nav_times, nav[:, 1:], *native(folder), ticks)
+    extent = np.vstack((track[:, :2], hits))
+    center = (extent.min(axis=0) + extent.max(axis=0)) / 2
+    dx, dy = np.ptp(extent, axis=0)
+    scale = min(188 / max(1, dx), 416 / max(1, dy))
     streams = {}
     for name in ("observer", "onboard", "sonar"):
         paths = sorted((folder / "frames" / name).glob("*.ppm"), key=lambda p: int(p.stem))
@@ -112,7 +139,8 @@ def compose(folder, start, seconds, output, preview):
 
     def frame(i):
         paths = {name: files[i] for name, files in streams.items()}
-        return render(paths, bounds, track[:indices[i] - indices[0] + 1], center, scale, ticks[i] / NS)
+        return render(paths, bounds, track[:indices[i] - indices[0] + 1], center, scale,
+                      ticks[i] / NS, hits[:counts[i]], beams[i])
 
     if preview:
         frame(len(ticks) // 2).save(preview)
