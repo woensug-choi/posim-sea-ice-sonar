@@ -50,7 +50,6 @@ def main():
         parser.error("expected 0 < until < 1000 and finite positive timeout")
 
     import rclpy
-    from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image
 
     args.folder.mkdir(parents=True)
@@ -68,7 +67,9 @@ def main():
     try:
         for name, topic in TOPICS.items():
             (args.folder / name).mkdir()
-            node.create_subscription(Image, topic, partial(receive, name), qos_profile_sensor_data)
+            # Both the POSIM sonar and camera bridges publish RELIABLE images.
+            # BEST_EFFORT loses fragmented RGB frames on Docker Desktop.
+            node.create_subscription(Image, topic, partial(receive, name), 10)
         print("READY", args.folder, flush=True)
         deadline = monotonic() + args.timeout
         while min(latest.values()) < target:
