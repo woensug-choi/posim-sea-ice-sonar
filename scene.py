@@ -150,6 +150,36 @@ def tether_view(world, model, template, assets, start):
     camera.text = f"{x-1.2} {y-1.5} {z-.4} 0 -.20 .896"
 
 
+def survey_cameras(world, robot):
+    """Two rendered views of the same physics scene and sonar target."""
+    base = robot.find("link[@name='base_link']")
+    rgb = base.find("sensor[@type='camera']")
+    rgb.find("pose").text = f"0.19 0 0.067 0 {-np.deg2rad(25)} 0"
+    rgb.find("topic").text = "/ice/onboard"
+    rgb.find("update_rate").text = "10"
+    for tag, value in [("image/width", 720), ("image/height", 405), ("clip/far", 70)]:
+        rgb.find("camera/" + tag).text = str(value)
+    base.append(ET.fromstring("""<sensor type="camera" name="observer">
+        <pose>0.93 -0.87 -0.19 0 -0.37 2.39</pose>
+        <topic>/ice/observer</topic><update_rate>10</update_rate><always_on>true</always_on>
+        <camera><horizontal_fov>1.19</horizontal_fov>
+          <image><width>960</width><height>768</height><format>R8G8B8</format></image>
+          <clip><near>0.025</near><far>70</far></clip>
+        </camera></sensor>"""))
+    scene = world.find("scene")
+    ET.SubElement(scene, "ambient").text = ".33 .44 .56 1"
+    ET.SubElement(scene, "background").text = ".015 .085 .135 1"
+    for name, direction, color in [("bounce", ".8 .28 .6", ".56 .72 .78"),
+                                   ("sky", "-.3 .2 -1", ".72 .84 .93")]:
+        world.append(ET.fromstring(f"""<light type="directional" name="{name}">
+            <direction>{direction}</direction><diffuse>{color} 1</diffuse>
+            <cast_shadows>false</cast_shadows></light>"""))
+    world.append(ET.fromstring("""<plugin name="posim::Underwater"
+        filename="/opt/posim_ws/install/lib/posim_underwater.so">
+        <session_nonce>ice_survey</session_nonce>
+        <initial_settings>1 0 1 1 0 0 1 0 0 0 1 10 5</initial_settings></plugin>"""))
+
+
 def plate(link):
     # Draft 2 m with a 2 m deeper rectangle on port, clear of the center ray.
     for name, pose, size in [("flat", "0 0 -1.5", "100 100 1"),
@@ -206,7 +236,11 @@ def mesh(link, folder, x, y, draft, shade=False):
 
 def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_skips=1,
           current=None, compensate_current=False, from_hole=False, adjust_depth=False,
-          center_first=False, rtf=None, edge_probe=None, decision_m=None, tether=None):
+          center_first=False, rtf=None, edge_probe=None, decision_m=None, tether=None,
+          sensors=False):
+    if sensors and (date != DATES[1] or any((pilot, flight, check, from_hole, edge_probe,
+                                            current, tether)) or ray_skips != 1):
+        raise ValueError("--sensors needs the 20200505 sensor transect with ray-skips 1")
     if decision_m is not None and (edge_probe != "near" or decision_m not in (1, 4)):
         raise ValueError("--decision-m requires the short near probe")
     if edge_probe is not None and (edge_probe not in EDGE_BOUNDS or date != DATES[1]
@@ -234,6 +268,9 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
         if compensate_current:
             (folder / "compensate").touch()
     path = waypoints(date, check)
+    if sensors:
+        # Run into and out of the 36-second clip at survey speed.
+        path = np.array([[162.8, 0., -20.19, -1], [194., 0., -20.19, 0]])
     if edge_probe:
         policy = "explore" if decision_m is None else f"explore {decision_m}"
         (folder / "policy.txt").write_text(policy + "\n")
@@ -266,15 +303,20 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
     </world></sdf>""")
     world = root.find("world")
     robot = heavy(sdf, path[0], .55 if date == DATES[0] else .72, ray_skips,
-                  camera=tether is not None and not flight)
+                  camera=sensors or (tether is not None and not flight))
     world.append(robot)
+    if sensors:
+        survey_cameras(world, robot)
     link = world.find("model/link")
-    if tether is not None and rtf is None:
+    if (sensors or tether is not None) and rtf is None:
         rtf = 1
     if rtf is not None or date == "plate" or check or pilot or edge_probe:
         world.find("physics/real_time_factor").text = str(2 if rtf is None else rtf)
     if date != "plate" and (not flight or tether is not None):
         x, y, z = grid(data, date)
+        if sensors:
+            rows, cols = abs(y) < 73, (x > 90) & (x < 267)
+            x, y, z = x[cols], y[rows], z[np.ix_(rows, cols)]
         if check or pilot or edge_probe:
             # The pilot covers [-60,60] on each axis with a full range of padding.
             rows, cols = (abs(y) < 131, abs(x) < 131) if not check else (abs(y) < 90, abs(x) < 50)
@@ -298,8 +340,8 @@ def scene(sdf, date, folder, data, flight=False, check=False, pilot=None, ray_sk
     elif date == "plate":
         plate(link)
     else:
-        mesh(link, folder, x, y, z, shade=tether is not None)
-        if tether is not None:
+        mesh(link, folder, x, y, z, shade=sensors or tether is not None)
+        if sensors or tether is not None:
             # Research tiles have no UVs. Their extent differs from the POSIM crop.
             for visual in link.findall("visual"):
                 visual.append(ET.fromstring("""<material>
@@ -328,6 +370,7 @@ if __name__ == "__main__":
     parser.add_argument("--decision-m", type=int, choices=(1, 4),
                         help="Check the near floe at cruising speed every 1 or 4 m.")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sensors", action="store_true", help="film the 5 May ridge with two RGB cameras and sonar")
     mode.add_argument("--flight", action="store_true", help="record motion for offline sonar")
     mode.add_argument("--check", action="store_true", help="two short native validation lanes")
     mode.add_argument("--pilot", choices=("fixed", "width", "adaptive", "depth"))
