@@ -4,7 +4,9 @@
 
 ## 최신 발표 10판과 센서 실습
 
-[발표 원본 PPTX](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-Fig5b-Film-v10.pptx) · [발표 PDF 32쪽](presentation/MOSAiC-Fig5b-Film-v10.pdf) · [7쪽 영상 MP4](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-v10-07-Sonar.mp4) · [15~17쪽 수치 확인](results/nav10/README.md)
+**Dropbox에서 바로 다운로드**　[발표 원본 PPTX · 영상 3편 포함](https://www.dropbox.com/scl/fi/2gxvaa05iph2dsm16yegz/MOSAiC-Fig5b-Film-v10.pptx?rlkey=ubfw32ufeg31rdh45vu21un6z&dl=1) · [7쪽 상향 소나·카메라 영상 MP4](https://www.dropbox.com/scl/fi/liqxuph6qby4zad1ij5it/MOSAiC-v10-07-Sonar.mp4?rlkey=dsziemw9upzen7z162nhxmx6t&dl=1)
+
+[발표 PDF 32쪽](presentation/MOSAiC-Fig5b-Film-v10.pdf) · [GitHub에서 PPTX와 MP4 받기](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/tag/film-v10) · [15~17쪽 수치 확인](results/nav10/README.md)
 
 ![시뮬레이션 22초에 기록한 로봇과 얼음, 상향 소나, 기체 카메라와 추정 경로](presentation/observations-v10.jpg)
 
