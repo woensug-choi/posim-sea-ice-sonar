@@ -6,6 +6,8 @@
 
 [발표 원본 PPTX](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-Fig5b-Film-v10.pptx) · [발표 PDF 32쪽](presentation/MOSAiC-Fig5b-Film-v10.pdf) · [7쪽 영상 MP4](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-v10-07-Sonar.mp4) · [15~17쪽 수치 확인](results/nav10/README.md)
 
+![시뮬레이션 22초에 기록한 로봇과 얼음, 상향 소나, 기체 카메라와 추정 경로](presentation/observations-v10.jpg)
+
 **발표 7쪽과 같은 장면을 실행하려면** 아래 1~2절에서 설치와 입력 준비를 마친 뒤 [센서 실습의 터미널 1~4](SENSORS.md)를 따라 하세요. POSIM이 가상 해빙 아래에서 생성한 상향 소나와 기체·외부 카메라 영상을 ROS 2로 기록합니다. 마지막 명령이 좌표와 추정 경로를 붙여 MP4를 만듭니다. 3절의 중앙부 자율탐사와는 실행 순서가 다릅니다.
 
 **발표의 결과를 확인하려면** [정상적인 음향 측위(LBL)를 적용한 18회 기록](results/nav10/routes.csv)에서 고정형과 적응형의 소요 시간과 흘수 오차를 다시 집계하세요. 아래 3~6절은 초기 비교 실험을 보존한 3판 기준입니다.
