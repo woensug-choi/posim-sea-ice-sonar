@@ -2,17 +2,28 @@
 
 북극에서는 얼음에 뚫은 구멍으로 수중 로봇을 내리고, 위쪽으로 소리를 보내 얼음 밑면까지의 거리를 잽니다. **흘수**는 수면에서 얼음 밑면까지의 깊이입니다. 로봇이 지나간 길을 **항적**, 측량을 위해 곧게 가는 한 줄을 **측선**이라고 합니다. 이 연구는 측선 간격과 로봇 수심을 바꿔 같은 면적을 더 빨리 관측할 수 있는지 살펴봅니다.
 
+## 최신 발표 10판과 센서 실습
+
+[발표 원본 PPTX](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-Fig5b-Film-v10.pptx) · [발표 PDF 32쪽](presentation/MOSAiC-Fig5b-Film-v10.pdf) · [7쪽 영상 MP4](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/download/film-v10/MOSAiC-v10-07-Sonar.mp4) · [15~17쪽 수치 확인](results/nav10/README.md)
+
+**발표 7쪽과 같은 장면을 실행하려면** 아래 1~2절에서 설치와 입력 준비를 마친 뒤 [센서 실습의 터미널 1~4](SENSORS.md)를 따라 하세요. POSIM이 가상 해빙 아래에서 생성한 상향 소나와 기체·외부 카메라 영상을 ROS 2로 기록합니다. 마지막 명령이 좌표와 추정 경로를 붙여 MP4를 만듭니다. 3절의 중앙부 자율탐사와는 실행 순서가 다릅니다.
+
+**발표의 결과를 확인하려면** [정상적인 음향 측위(LBL)를 적용한 18회 기록](results/nav10/routes.csv)에서 고정형과 적응형의 소요 시간과 흘수 오차를 다시 집계하세요. 아래 3~6절은 초기 비교 실험을 보존한 3판 기준입니다.
+
+## 이전 발표 3판과 실험 안내
+
 [발표 PDF 26쪽](presentation/MOSAiC-Fig5b-Film-v3.pdf) · [비교표 CSV](results/fig5b/MOSAiC-Fig5b-Comparison.csv) · [그림과 판정 기준](results/fig5b/README.md) · [참고문헌](presentation/MOSAiC-References.md) · [실험 데이터](https://github.com/woensug-choi/posim-sea-ice-sonar/releases/tag/fig5b-v3)
 
 **Dropbox에서 바로 다운로드**  [발표 원본 PPTX · 37.6 MB](https://www.dropbox.com/scl/fi/sju3uoijeew0m8xfbzt1c/MOSAiC-Fig5b-Film-v3.pptx?rlkey=tq6vrlx29zr1zm09a1sibtqdn&dl=1) · [7쪽 상향 소나 영상 · 7.1 MB](https://www.dropbox.com/scl/fi/t1ml2mvospv2v38fz6wss/MOSAiC-Sonar.mp4?rlkey=982i9n4c8mzi50rbwwsbzr8o9&dl=1) · [17쪽 복귀 영상 · 2.6 MB](https://www.dropbox.com/scl/fi/6hw2wec7ovukjolexomen/MOSAiC-Return.mp4?rlkey=v7zc402ulc11f4du2686v4s39&dl=1)
 
 ![발표 15쪽의 세 경로별 90%, 95%, 97% 관측 시간](results/fig5b/figures/time-comparison.png)
 
-**무엇부터 하면 되나요?** 두 실험은 같은 2020년 5월 5일의 [MOSAiC 그림 5(b)](https://www.nature.com/articles/s41597-025-05223-1#Fig5)를 사용합니다. 목표에 따라 아래 순서를 고르세요.
+**무엇부터 하면 되나요?** 모든 실험은 같은 2020년 5월 5일의 [MOSAiC 그림 5(b)](https://www.nature.com/articles/s41597-025-05223-1#Fig5)를 사용합니다. 목표에 따라 아래 순서를 고르세요.
 
 | 하고 싶은 일 | 읽을 절 | 직접 얻는 결과 |
 |---|---|---|
-| 발표 그림과 숫자를 가장 먼저 확인 | 1 → 2 → 4 | 공개한 계산 결과로 지도, 단면도, 그래프와 표 다시 그리기 |
+| 10판의 7쪽 영상 직접 녹화 | 1 → 2 → [센서 실습](SENSORS.md) | 카메라 2대와 소나 영상, 추정 경로와 수심이 담긴 MP4 |
+| 3판 발표 그림과 숫자를 가장 먼저 확인 | 1 → 2 → 4 | 공개한 계산 결과로 지도, 단면도, 그래프와 표 다시 그리기 |
 | POSIM에서 로봇에 운항 명령 내리기 | 1 → 2 → 3 | 중앙 120 m × 120 m의 추진기 운동, 가상 소나, 제어 결정 기록 |
 | 현장 자료에서 시작해 경로 선택까지 재계산 | 1 → 2 → 5 → 6 | 그림 5b 전체에서 기록 경로 2회와 새 경로 18회 계산 |
 
@@ -23,7 +34,7 @@
 명령은 한 줄씩 위에서 아래로 실행하세요. 오류가 나오면 그 단계를 해결한 뒤 계속하세요. 줄 끝의 `\`는 다음 줄까지 한 명령이라는 뜻입니다. **호스트**는 내 컴퓨터의 터미널, **컨테이너**는 Docker가 띄운 별도 Linux 환경입니다. Windows에서는 Docker Desktop의 Linux 컨테이너와 WSL2의 Ubuntu Bash 터미널을 사용하세요. macOS에서는 터미널, Linux에서는 Bash를 사용합니다.
 
 1. [Git](https://git-scm.com/downloads)과 [Python 3.13](https://www.python.org/downloads/)을 설치합니다. Python이 이미 있다면 `python3.13 --version`으로 확인합니다. 명령 이름이 `python`이고 버전이 3.13이면 아래의 `python3.13`만 `python`으로 바꿉니다.
-2. **3절을 실행할 때** [Docker Desktop](https://docs.docker.com/get-docker/)을 설치해 시작합니다. Ubuntu에서는 [Docker Engine 설치 절차](https://docs.docker.com/engine/install/ubuntu/)도 쓸 수 있습니다. `docker version`에 Client와 Server가 모두 나와야 합니다. POSIM 자체는 3절에서 내려받습니다.
+2. **센서 실습 또는 3절을 실행할 때** [Docker Desktop](https://docs.docker.com/get-docker/)을 설치해 시작합니다. Ubuntu에서는 [Docker Engine 설치 절차](https://docs.docker.com/engine/install/ubuntu/)도 쓸 수 있습니다. `docker version`에 Client와 Server가 모두 나와야 합니다. POSIM은 해당 실습의 첫 터미널에서 내려받습니다.
 3. 한국어 그림에는 macOS의 Apple SD Gothic Neo, Windows의 맑은 고딕, 나눔고딕, Noto Sans CJK KR 중 하나가 필요합니다. Ubuntu와 WSL에서는 **Python을 처음 실행하기 전** `sudo apt update && sudo apt install -y git curl unzip fonts-nanum`을 실행하세요.
 
 **호스트 터미널**에서 아래를 실행합니다. 저장소를 한 번 복제한 다음부터는 `cd ~/posim-sea-ice-sonar`와 `source .venv/bin/activate`만 다시 하면 됩니다.
@@ -39,7 +50,7 @@ python -m pip check
 python -m unittest discover
 ```
 
-마지막에 `OK`가 나오면 기본 설치가 끝납니다. 검사 중 출력되는 모의 수치와 실제 실험 결과는 다릅니다. 발표 시점 소스를 고정하려면 복제 직후 `git switch --detach fig5b-v3`를 실행합니다. 새 실험은 항상 새 폴더에 기록하세요.
+마지막에 `OK`가 나오면 기본 설치가 끝납니다. 검사 중 출력되는 모의 수치와 실제 실험 결과는 다릅니다. 10판 센서 실습은 `main` 또는 `git switch --detach film-v10`을 사용합니다. 3판 소스가 필요한 경우에만 `git switch --detach fig5b-v3`를 실행합니다. 새 실험은 항상 새 폴더에 기록하세요.
 
 ## 2. 얼음 지도와 유속장 준비하기
 
