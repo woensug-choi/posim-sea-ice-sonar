@@ -52,6 +52,17 @@ def font(size, bold):
     return ImageFont.truetype(f"NotoSansCJK-{weight}.ttc", size, index=1)
 
 
+def paired_sonar(folder, ticks):
+    """Use a single set of ping times for the acoustic image and range panel."""
+    times, ranges = native(folder)
+    images = {int(p.stem): p for p in (folder / "frames" / "sonar").glob("*.ppm")}
+    stamps = np.rint(times * NS).astype(np.int64)
+    paired = np.isin(stamps, list(images))
+    stamps = stamps[paired]
+    indices = synchronize(stamps, ticks, "paired sonar image and cloud")
+    return [images[stamp] for stamp in stamps[indices]], times[paired], ranges[paired]
+
+
 def observations(nav_times, poses, times, ranges, ticks):
     stamps = np.rint(times * NS).astype(np.int64)
     last = synchronize(stamps, ticks, "cloud")
@@ -125,13 +136,14 @@ def compose(folder, start, seconds, output, preview):
     nav_times = np.rint(nav[:, 0] * NS).astype(np.int64)
     indices = synchronize(nav_times, ticks, "nav")
     track = nav[indices[0]:indices[-1] + 1, 1:4]
-    hits, counts, beams = observations(nav_times, nav[:, 1:], *native(folder), ticks)
+    sonar, times, ranges = paired_sonar(folder, ticks)
+    hits, counts, beams = observations(nav_times, nav[:, 1:], times, ranges, ticks)
     extent = np.vstack((track[:, :2], hits))
     center = (extent.min(axis=0) + extent.max(axis=0)) / 2
     dx, dy = np.ptp(extent, axis=0)
     scale = min(188 / max(1, dx), 416 / max(1, dy))
-    streams = {}
-    for name in ("observer", "onboard", "sonar"):
+    streams = {"sonar": sonar}
+    for name in ("observer", "onboard"):
         paths = sorted((folder / "frames" / name).glob("*.ppm"), key=lambda p: int(p.stem))
         stamps = np.array([int(p.stem) for p in paths])
         streams[name] = [paths[i] for i in synchronize(stamps, ticks, name)]

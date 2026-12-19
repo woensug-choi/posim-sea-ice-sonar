@@ -1,8 +1,11 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
-from sensor_movie import observations, synchronize
+from sensor_movie import observations, paired_sonar, synchronize
 
 
 class SynchronizeTest(unittest.TestCase):
@@ -16,6 +19,19 @@ class SynchronizeTest(unittest.TestCase):
         for samples in ([], [1], [0], [0, 350000001, 500000000]):
             with self.subTest(samples=samples), self.assertRaises(ValueError):
                 synchronize(np.array(samples), ticks, "sonar")
+
+    def test_sonar_image_and_cloud_must_share_a_ping(self):
+        times = np.array([.1, .2, .4])
+        with TemporaryDirectory() as tmp, patch("sensor_movie.native", return_value=(times, times*10)):
+            root = Path(tmp)
+            folder = root / "frames" / "sonar"
+            folder.mkdir(parents=True)
+            for stamp in (100000000, 300000000, 400000000):
+                (folder / f"{stamp:012d}.ppm").touch()
+            files, paired, ranges = paired_sonar(root, np.array([320000000, 400000000]))
+            self.assertEqual([int(f.stem) for f in files], [100000000, 400000000])
+            np.testing.assert_array_equal(paired, [.1, .4])
+            np.testing.assert_allclose(ranges, [1, 4])
 
     def test_cloud_and_pose_are_causal(self):
         poses = np.zeros((3, 6))
