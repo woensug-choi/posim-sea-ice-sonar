@@ -67,7 +67,7 @@ def render(paths, bounds, track, center, scale, t):
             fitted = ImageOps.pad(source, (w, h), color="black")
             canvas.paste(fitted, (x, y))
     label(982, 30, "상향 소나", 32, bold=True)
-    label(1898, 30, "반사 강도", 25, MUTED, "rm")
+    label(1898, 30, "상대 반사 강도", 25, MUTED, "rm")
     label(982, 385, "기체 카메라", 29, bold=True)
     label(1452, 385, "추정 경로", 29, bold=True)
     label(1898, 385, "평면도", 23, MUTED, "rm")
@@ -86,8 +86,9 @@ def render(paths, bounds, track, center, scale, t):
     x, y = pixels[-1]
     draw.ellipse((x - 8, y - 8, x + 8, y + 8), "#ffd15e")
     x, y, z = track[-1]
+    depth = -z - .19  # Pressure reference 19 cm above base_link, as in pilot.py.
     label(982, 725, f"시뮬레이션  {t:.2f} s   ×3", 27, AQUA, bold=True)
-    label(1898, 725, f"X  {x:.2f} m     Y  {y:.2f} m     수심  {-z:.2f} m", 27, INK, "rm")
+    label(1898, 725, f"X  {x:.2f} m     Y  {y:.2f} m     수심  {depth:.2f} m", 27, INK, "rm")
     return canvas
 
 
